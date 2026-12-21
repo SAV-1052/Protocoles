@@ -49,6 +49,13 @@ window.CFG.regles = {
   zeroSmart3G: { min: 120, max: 511 },
   // Zone à risque autour de la sortie d'air d'une enceinte ventilée (checklist CTA A3)
   zoneSortieEnceinteM: 3,
+  // Visite suivante : réponses de la dernière intervention reprises (en orange, « à confirmer » par le technicien).
+  // Jamais repris : points Conforme / Non conforme, mesures, photos, signatures, valeurs mesurées.
+  reprise: {
+    ids: ["mp_pose", "dg_fourn", "dg_ent", "dg_entContact", "dg_type", "dg_serie", "dg_alarme1", "dg_alarme2"],
+    prefixes: ["rg_"],                // toute la régulation (sauf les points Conforme / Non conforme)
+    circuits: ["fluide", "conc", "condMin", "gel", "pompe", "pSig", "pPil", "v3v", "vSig", "vPil", "vCons", "vDeg"] // circuits d'eau : <échangeur>_<champ>
+  },
 
   // Textes imprimés dans le protocole
   textes: {

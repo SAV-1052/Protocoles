@@ -368,6 +368,7 @@ function itemManque(i) {
   if (t === 'auto') { if (r.manque) out.push(`${i.t} (à saisir : ${r.manque})`); return out; }
   if (t === 'photo') { if (!r.photos?.length) out.push(i.t); return out; }
   if (r.v == null || r.v === '') { out.push(i.t); return out; }
+  if (r.repris) { out.push(i.t + ' (à confirmer)'); return out; }
   if (t === 'nombre' && num(r.v) == null) out.push(i.t + ' (nombre)');
   if (t === 'choix' && r.v === 'Autre' && !r.autre?.trim()) out.push(i.t + ' (préciser)');
   if (r.v === 'E' && (r.bloq || r.danger || i.bloq) && !r.com?.trim()) out.push(i.t + ' (constat)');
@@ -429,14 +430,15 @@ const typeLib = t => t === 'MES' ? 'Mise en service' : 'Entretien';
 function tabResume(t) {
   const m = t.dossier.machine || {};
   let etat = 'Dossier ouvert, pas d\'intervention en cours';
-  if (t.cur) { const keep = S.act; S.act = t.id; const n = sections().reduce((a, x) => a + manquants(x).length, 0); S.act = keep; etat = `${typeLib(t.cur.type)} en cours · ${n ? n + ' champ(s) à remplir' : 'prête à générer'}`; }
+  if (t.cur?.corr) etat = `Correction du protocole du ${fmtDate(t.cur.date)} en cours`;
+  else if (t.cur) { const keep = S.act; S.act = t.id; const n = sections().reduce((a, x) => a + manquants(x).length, 0); S.act = keep; etat = `${typeLib(t.cur.type)} en cours · ${n ? n + ' champ(s) à remplir' : 'prête à générer'}`; }
   return { titre: `N° ASS ${m.ass || '–'}${m.client ? ' · ' + m.client : ''}`, sous: `${[m.marque, m.modele].filter(Boolean).join(' ')}${m.objet ? ' · ' + m.objet : ''}`, etat };
 }
 function vHome() {
   S.voir = null;
   // Démarrage abandonné avant « Commencer » : on ne garde pas l'onglet vide
   const vide = S.tabs.filter(t => t.tmp && !t.cur); if (vide.length) { S.tabs = S.tabs.filter(t => !vide.includes(t)); if (!tab()) S.act = null; save(); }
-  let h = `<h1>Protocoles de mise en service et d'entretien</h1>`;
+  let h = `<h1 class="accueil">Protocoles de mise en service et d'entretien</h1>`;
   h += `<button class="btn main" data-a="demarrer"><b>Démarrer une intervention</b><small>Mise en service ou entretien, sur support vierge ou dossier préparé</small></button>
     <button class="btn" data-a="creer"><b>Préparer un nouveau dossier</b><small>Client, machine, réfrigérant, emplacement : à enregistrer sur SharePoint</small></button>
     <button class="btn" data-a="ouvrir"><b>Ouvrir un dossier existant</b><small>Consulter ou compléter un dossier (.json) depuis SharePoint / OneDrive</small></button>`;
@@ -445,7 +447,7 @@ function vHome() {
     for (const t of S.tabs) {
       const r = tabResume(t);
       h += `<div class="card tabc${t.cur ? ' enc ' + t.cur.type : ''}"><b>${esc(r.titre)}</b><div class="muted">${esc(r.sous)}</div><div class="small" style="margin:4px 0 8px"><b>${esc(r.etat)}</b></div>
-        <div class="row"><button class="go" data-a="tabOpen" data-t="${t.id}">${t.cur ? 'Reprendre' : 'Ouvrir'}</button><button data-a="tabSave" data-t="${t.id}">Enregistrer</button><button data-a="tabClose" data-t="${t.id}">${t.cur ? 'Abandonner' : 'Fermer'}</button></div></div>`;
+        <div class="row"><button class="go" data-a="tabOpen" data-t="${t.id}">Reprendre</button><button class="del" data-a="tabClose" data-t="${t.id}">🗑 Supprimer</button></div></div>`;
     }
     h += `<p class="small muted">Tout reste en mémoire sur cet appareil, même sans réseau. Enregistre chaque dossier sur SharePoint dès que possible.</p>`;
   }
@@ -455,13 +457,13 @@ function vHome() {
 function vDossier() {
   const d = S.dossier, m = d.machine;
   let h = `<h1>Dossier n° ASS ${esc(m.ass || '–')}</h1><div class="card"><div class="muted">${esc(m.client || '')} · ${esc(m.marque || '')} ${esc(m.modele || '')} · ${esc(fluide()?.nom || '')}</div>`;
-  h += d.interventions.length ? `<div class="small" style="margin-top:8px">${d.interventions.map((x, k) => `${fmtDate(x.date)} · ${typeLib(x.type)} · ${esc(x.verdict)} <button class="lnk" data-a="voir" data-k="${k}">voir</button>`).join('<br>')}</div>` : `<div class="small" style="margin-top:8px">Aucune intervention enregistrée.</div>`;
+  h += d.interventions.length ? `<div class="small" style="margin-top:8px">${d.interventions.map((x, k) => `${fmtDate(x.date)} · ${typeLib(x.type)} · ${esc(x.verdict)}${x.corrige ? ` · corrigé le ${fmtDate(x.corrige.date)}` : ''} <button class="lnk" data-a="voir" data-k="${k}">voir</button>`).join('<br>')}</div>` : `<div class="small" style="margin-top:8px">Aucune intervention enregistrée.</div>`;
   h += `</div>`;
   h += S.cur ? `<button class="btn main" data-a="reprendre"><b>Reprendre l'intervention en cours</b><small>${typeLib(S.cur.type)} · ${fmtDate(S.cur.date)} · ${esc(S.cur.technicien)}</small></button>`
              : `<button class="btn main" data-a="nouvelle"><b>Démarrer une intervention</b><small>Mise en service ou entretien sur cette machine</small></button>`;
   h += `<button class="btn" data-a="editMachine"><b>Compléter le dossier machine</b><small>Client, machine, réfrigérant, emplacement</small></button>
     <button class="btn" data-a="exporter"><b>Enregistrer le dossier</b><small>Fichier à déposer sur SharePoint</small></button>
-    <button class="btn" data-a="tabClose" data-t="${S.act}"><b>${S.cur ? 'Abandonner l\'intervention en cours' : 'Fermer ce dossier'}</b><small>${S.cur ? 'Les réponses saisies seront perdues' : 'Pense à l\'avoir enregistré'}</small></button>
+    ${S.cur ? `<button class="btn" data-a="abandonCur"><b>${S.cur.corr ? 'Annuler la correction' : 'Abandonner l\'intervention en cours'}</b><small>${S.cur.corr ? 'Le protocole d\'origine est conservé' : 'Les réponses saisies seront perdues, le dossier reste'}</small></button>` : ''}
     <div class="nav"><button data-a="home">Accueil</button></div>`;
   app.innerHTML = h;
 }
@@ -510,7 +512,9 @@ function vStart() {
     const tech = $('#s_tech').value.trim();
     if (!typ || !tech) return toast('Choisis le type d\'intervention et le technicien.');
     S.cur = { id: Date.now().toString(36), type: typ, date: $('#s_date').value || today(), technicien: tech, identOk: false, rep: {}, mes: {}, synth: {}, rem: {} };
-    delete tab().tmp; S.view = 'sommaire'; save(); render(); scrollTo(0, 0);
+    delete tab().tmp; const n = reprendre(S.cur); S.view = 'sommaire'; save(); render(); scrollTo(0, 0);
+    const nv = n && sections().flatMap(x => x.items || []).filter(i => S.cur.rep[i.id]?.repris).length;
+    if (nv) toast(`${nv} donnée(s) reprise(s) de la dernière visite : à confirmer (en orange).`);
   };
 }
 
@@ -536,10 +540,11 @@ function itemHtml(i, secu) {
   ITEMS[i.id] = i;
   const r = repOf(i), typ = i.type || 'check', prev = prevRep(i.id), miss = itemManque(i).length;
   const etat = typ === 'auto' ? (r.v || 'miss') : miss ? 'miss' : (typ === 'check' && r.v) ? r.v : 'done';
-  let h = `<div class="item ${etat}" id="it_${i.id}"><div class="q">${esc(i.t)}${i.unite ? ` <span class="muted">(${esc(i.unite)})</span>` : ''}</div>`;
+  let h = `<div class="item ${etat}${r.repris ? ' repris' : ''}" id="it_${i.id}"><div class="q">${esc(i.t)}${i.unite ? ` <span class="muted">(${esc(i.unite)})</span>` : ''}</div>`;
   if (i.exig) h += `<div class="exig">${esc(fillExig(i.exig))}</div>`;
   if (i.ref) h += `<div class="ref">${esc(i.ref)}</div>`;
-  if (prev) h += `<div class="prev">Dernière visite : ${esc(prev)}</div>`;
+  if (r.repris) h += `<div class="reprisBox">Repris de la dernière visite : à confirmer ou corriger <button data-conf="${i.id}">Inchangé ✓</button></div>`;
+  else if (prev) h += `<div class="prev">Dernière visite : ${esc(prev)}</div>`;
   if (typ === 'check') {
     h += `<div class="seg">${[['C', 'Conforme'], ['E', 'Non conforme'], ...(i.so ? [['SO', 'Sans objet']] : [])].map(([k, l]) => `<button class="${k}${r.v === k ? ' on' : ''}" data-i="${i.id}" data-v="${k}">${l}</button>`).join('')}</div>`;
     if (r.v === 'E') {
@@ -574,7 +579,19 @@ function respNom(k) {
   return nom ? `${def[1]} : ${nom}` : def[1];
 }
 const respDe = (e) => respNom(e.r.resp || (e.i.p === 'm' ? 'cta' : 'inst'));
-function prevInt() { const l = S.dossier.interventions; return l.length ? l[l.length - 1] : null; }
+function prevInt() { const l = S.dossier.interventions.filter(x => x.id !== S.cur?.id); return l.length ? l[l.length - 1] : null; }
+// Visite suivante : on reprend les données d'installation de la dernière intervention, à confirmer une par une
+function reprendre(cur) {
+  const p = prevInt(), RP = R.reprise; if (!p || !RP) return 0;
+  let n = 0;
+  for (const [id, r] of Object.entries(p.rep || {})) {
+    const suf = id.split('_').slice(1).join('_');
+    const ok = RP.ids.includes(id) || RP.prefixes.some(x => id.startsWith(x)) || (/^(ech|ev|co)_/.test(id) && RP.circuits.includes(suf));
+    if (!ok || r.v == null || r.v === '' || LIB[r.v]) continue;
+    cur.rep[id] = { v: r.v, ...(r.autre ? { autre: r.autre } : {}), repris: true }; n++;
+  }
+  return n;
+}
 function prevRep(id) { const p = prevInt(); const r = p?.rep?.[id]; if (!r || r.v == null) return ''; return LIB[r.v] ? LIB[r.v].toLowerCase() : r.v + (r.autre ? ' : ' + r.autre : ''); }
 
 function itemsHtml(items, secu) {
@@ -677,7 +694,7 @@ function protocoleHtml(cur) {
   const m = S.dossier.machine, f = fluide(), y = synthese(), c = ctx(), all = sections(), { res } = calculs();
   const mes = cur.type === 'MES';
   const charges = c.charges.map((x, k) => `C${k + 1} : ${r1(x)} kg`).join(' · ');
-  let h = `<div class="doc"><div class="hd"><img class="logo" src="assets/logo.jpg" alt="CTA"><div style="flex:1"><div class="titreDoc ${cur.type}">PROTOCOLE ${mes ? 'DE MISE EN SERVICE' : "DE SERVICE D'ENTRETIEN"}</div><div>${esc(R.textes.entete)}</div></div><div style="text-align:right">N° ASS <b>${esc(m.ass)}</b><br>${fmtDate(cur.date)}<br>${esc(cur.technicien)}</div></div>
+  let h = `<div class="doc"><div class="hd"><img class="logo" src="assets/logo.jpg" alt="CTA"><div style="flex:1"><div class="titreDoc ${cur.type}">PROTOCOLE ${mes ? 'DE MISE EN SERVICE' : "DE SERVICE D'ENTRETIEN"}</div><div>${esc(R.textes.entete)}</div></div><div style="text-align:right">N° ASS <b>${esc(m.ass)}</b><br>${fmtDate(cur.date)}<br>${esc(cur.technicien)}${cur.corrige ? `<br><span class="small">Corrigé le ${fmtDate(cur.corrige.date)} par ${esc(cur.corrige.par)}</span>` : ''}</div></div>
   <table><tr><th>Client</th><td>${esc(m.client)}</td><th>Adresse</th><td>${esc(m.adresse)}<br>${esc(m.objet)}</td></tr>
   <tr><th>Machine</th><td>${esc(m.marque)} ${esc(m.modele)} · ${esc(m.fonction)} · ${esc(m.type)}<br>Compresseur : ${esc(m.cprMarque === 'Autre' ? m.cprMarqueAutre : m.cprMarque)} ${esc(m.cprType === 'Autre' ? m.cprTypeAutre : m.cprType)}</td><th>N° de série</th><td>${esc(m.serie)}</td></tr>
   <tr><th>Réfrigérant</th><td>${esc(f?.nom)} (classe ${esc(f?.classe)}) · ${charges}${m.vignette ? ` · vignette ${esc(m.vignette)}` : ''}</td><th>Emplacement</th><td>${esc(L.emplacements.find(e => e.id === m.empl)?.nom)} · accès ${esc(m.accesCat)}</td></tr>
@@ -721,8 +738,10 @@ function vProtocole() {
   let h = `<div class="noprint"><h1>Protocole</h1>`; if (S.voir != null) h = `<div class="noprint"><h1>Protocole du ${fmtDate(cur.date)}</h1>`;
   if (total) h += `<div class="alert">Il reste ${total} champ(s) à remplir : le protocole ne peut pas encore être généré.</div><button class="btn" data-a="sommaire"><b>Retour au sommaire</b></button></div>`;
   else {
-    h += `<button class="btn main" data-a="print"><b>Générer le PDF</b><small>Imprimer → Enregistrer en PDF ou partager</small></button>`;
-    if (S.voir == null) h += `<button class="btn" data-a="terminer"><b>Terminer l'intervention</b><small>Ajoute l'intervention au dossier machine, puis enregistre le dossier</small></button>`;
+    h += `<button class="btn main" data-a="print"><b>Générer le PDF</b><small>Imprimer → Enregistrer en PDF ou partager</small></button>
+    <button class="btn" data-a="word"><b>Exporter en Word</b><small>Fichier .docx modifiable</small></button>`;
+    if (S.voir != null) h += `<button class="btn" data-a="corriger"><b>Corriger ce protocole</b><small>Rouvre les réponses ; le dossier machine est corrigé aussi</small></button>`;
+    if (S.voir == null) h += `<button class="btn" data-a="terminer"><b>${S.cur.corr ? 'Terminer la correction' : 'Terminer l\'intervention'}</b><small>${S.cur.corr ? 'Remplace le protocole d\'origine dans le dossier, puis enregistre le dossier' : 'Ajoute l\'intervention au dossier machine, puis enregistre le dossier'}</small></button>`;
     h += `<button class="btn" data-a="${S.voir == null ? 'sommaire' : 'dossier'}"><b>Retour</b></button></div>` + protocoleHtml(cur);
   }
   app.innerHTML = h;
@@ -756,10 +775,24 @@ function exemple() {
     soupapesPres: 'Oui', soupapes: '2025', det: 'Non' };
   return d;
 }
+async function exportWord() {
+  const el = app.querySelector('.doc'); if (!el || !window.DOCX) return toast('Export Word indisponible.');
+  const cur = S.voir != null ? S.dossier.interventions[S.voir] : S.cur, m = S.dossier.machine;
+  const name = `Protocole_${cur.type === 'MES' ? 'MES' : 'Entretien'}_ASS_${(m.ass || 'sans-numero').replace(/[^\w-]+/g, '_')}_${cur.date}.docx`;
+  toast('Préparation du fichier Word…');
+  try {
+    const blob = await window.DOCX(el);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+    toast(`${name} : à enregistrer ou partager`);
+  } catch (e) { console.error(e); toast('Échec de l\'export Word.'); }
+}
 function terminer() {
   const y = synthese();
-  S.dossier.interventions.push({ ...S.cur, verdict: y.verdict, termine: today() });
-  S.cur = null; S.voir = S.dossier.interventions.length - 1; S.view = 'protocole'; save(); render(); exporter();
+  const c = S.cur, l = S.dossier.interventions;
+  if (c.corr) { const { idx, par } = c.corr, o = l[idx]; delete c.corr; l[idx] = { ...c, verdict: y.verdict, termine: o?.termine || today(), corrige: { date: today(), par } }; S.cur = null; S.voir = idx; }
+  else { l.push({ ...c, verdict: y.verdict, termine: today() }); S.cur = null; S.voir = l.length - 1; }
+  S.view = 'protocole'; save(); render(); exporter();
 }
 // Nouveau rendu en gardant la position et le champ actif (Tab, « suivant » de l'iPhone)
 const cleFocus = el => el && el !== document.body && app.contains(el) ? (el.id ? '#' + CSS.escape(el.id) : ['data-i', 'data-v', 'data-k', 'data-m', 'data-ms', 'data-rem', 'data-sy', 'data-sec', 'data-a'].filter(a => el.hasAttribute(a)).map(a => `[${a}="${CSS.escape(el.getAttribute(a))}"]`).join('')) : null;
@@ -776,10 +809,12 @@ app.addEventListener('click', e => {
   if (b.dataset.delphoto) { const r = S.cur.rep[b.dataset.delphoto]; r.photos.splice(+b.dataset.k, 1); save(); return rerender(); }
   if (b.dataset.i && b.dataset.v != null) {
     const r = S.cur.rep[b.dataset.i] ||= {};
-    r.v = r.v === b.dataset.v ? null : b.dataset.v;
+    if (r.repris && r.v === b.dataset.v) delete r.repris; // un tap sur la valeur reprise = confirmée
+    else { r.v = r.v === b.dataset.v ? null : b.dataset.v; delete r.repris; }
     if (r.v !== 'E') { delete r.bloq; delete r.danger; }
     save(); return rerender();
   }
+  if (b.dataset.conf) { const r = S.cur.rep[b.dataset.conf]; if (r) delete r.repris; save(); return rerender(); }
   if (b.dataset.clear) { delete S.cur.synth[b.dataset.clear]; save(); render(); return; }
   const go = v => { S.view = v; S.voir = null; save(); render(); scrollTo(0, 0); };
   switch (a) {
@@ -799,6 +834,9 @@ app.addEventListener('click', e => {
     case 'tabOpen': { S.act = b.dataset.t; const t = tab(); return go(t.cur ? 'sommaire' : 'dossier'); }
     case 'tabSave': { S.act = b.dataset.t; save(); return exporter(); }
     case 'tabClose': return fermerTab(b.dataset.t);
+    case 'abandonCur': return abandonCur();
+    case 'corriger': return corriger();
+    case 'word': return exportWord();
     case 'voir': S.voir = +b.dataset.k; S.view = 'protocole'; save(); return render();
     case 'protocole': return go('protocole');
     case 'print': try { window.print(); } catch (er) {} return toast('Si rien ne s\'ouvre, l\'impression est bloquée ici : elle fonctionne dans l\'application installée.');
@@ -812,15 +850,36 @@ app.addEventListener('click', e => {
   }
 });
 // Fermer un dossier / abandonner une intervention : double confirmation s'il y a une intervention en cours
+function abandonCur() {
+  if (!S.cur) return;
+  const fin = () => { $('#dlg').close(); const c = S.cur; S.cur = null; S.view = 'dossier'; save(); render(); scrollTo(0, 0); toast(c.corr ? 'Correction annulée' : 'Intervention abandonnée'); };
+  if (S.cur.corr) { dialog(`<h2>Annuler la correction ?</h2><p>Le protocole d'origine est conservé tel quel.</p><div class="nav"><button data-close>Continuer</button><button class="go" data-ok>Annuler la correction</button></div>`); $('#dlg').querySelector('[data-ok]').onclick = fin; return; }
+  dialog(`<h2>Abandonner l'intervention ?</h2><p>Les réponses saisies seront perdues. Le dossier machine reste ouvert.</p><div class="nav"><button data-close>Garder</button><button class="go" data-abandon>Abandonner</button></div>`);
+  $('#dlg').querySelector('[data-abandon]').onclick = () => {
+    dialog(`<h2>Confirmer l'abandon</h2><p>Les réponses, mesures et photos de cette intervention seront <b>définitivement supprimées</b> de cet appareil.</p><div class="nav"><button data-close>Non, garder</button><button class="go" data-abandon2>Oui, supprimer</button></div>`);
+    $('#dlg').querySelector('[data-abandon2]').onclick = fin;
+  };
+}
+// Corriger une intervention terminée : copie modifiable, l'original reste jusqu'à la fin de la correction
+function corriger() {
+  if (S.cur) return toast('Une intervention est déjà en cours sur ce dossier : termine-la ou abandonne-la d\'abord.');
+  const k = S.voir, o = S.dossier.interventions[k]; if (!o) return;
+  dialog(`<h2>Corriger ce protocole</h2><p>Les réponses du ${fmtDate(o.date)} sont rouvertes. Le protocole d'origine reste tel quel tant que la correction n'est pas terminée.</p><label class="f" for="corrPar">Corrigé par</label><input id="corrPar" autocomplete="name"><div class="nav"><button data-close>Annuler</button><button class="go" data-ok>Corriger</button></div>`);
+  $('#dlg').querySelector('[data-ok]').onclick = () => {
+    const par = $('#corrPar').value.trim(); if (!par) return toast('Indique ton nom.');
+    const c = JSON.parse(JSON.stringify(o)); delete c.verdict; delete c.termine;
+    c.corr = { idx: k, par }; S.cur = c; S.voir = null; $('#dlg').close(); S.view = 'sommaire'; save(); render(); scrollTo(0, 0);
+  };
+}
 function fermerTab(id) {
   const t = S.tabs.find(x => x.id === id); if (!t) return;
-  const fin = () => { $('#dlg').close(); S.tabs = S.tabs.filter(x => x !== t); if (S.act === id) S.act = null; S.view = 'home'; S.voir = null; save(); render(); scrollTo(0, 0); toast(t.cur ? 'Intervention abandonnée' : 'Dossier fermé'); };
+  const fin = () => { $('#dlg').close(); S.tabs = S.tabs.filter(x => x !== t); if (S.act === id) S.act = null; S.view = 'home'; S.voir = null; save(); render(); scrollTo(0, 0); toast('Supprimé de cet appareil'); };
   const m = t.dossier.machine || {};
   if (!t.cur) {
-    dialog(`<h2>Fermer ce dossier ?</h2><p>N° ASS ${esc(m.ass || '–')} : il sera retiré de cet appareil. Les modifications non enregistrées sur SharePoint seront perdues.</p><div class="nav"><button data-close>Garder</button><button class="go" data-ok>Fermer</button></div>`);
+    dialog(`<h2>Supprimer ce dossier de l'appareil ?</h2><p>N° ASS ${esc(m.ass || '–')} : les modifications non enregistrées sur SharePoint seront perdues.</p><div class="nav"><button data-close>Garder</button><button class="go" data-ok>Supprimer</button></div>`);
     $('#dlg').querySelector('[data-ok]').onclick = fin; return;
   }
-  dialog(`<h2>Abandonner l'intervention ?</h2><p>${typeLib(t.cur.type)} du ${esc(fmtDate(t.cur.date))}, n° ASS ${esc(m.ass || '–')} : les réponses saisies seront perdues.</p><div class="nav"><button data-close>Garder</button><button class="go" data-abandon>Abandonner</button></div>`);
+  dialog(`<h2>Supprimer de l'appareil ?</h2><p>N° ASS ${esc(m.ass || '–')} avec ${t.cur.corr ? 'la correction' : 'l\'intervention'} en cours (${typeLib(t.cur.type)} du ${esc(fmtDate(t.cur.date))}) : les réponses saisies seront perdues.</p><div class="nav"><button data-close>Garder</button><button class="go" data-abandon>Supprimer</button></div>`);
   $('#dlg').querySelector('[data-abandon]').onclick = () => {
     dialog(`<h2>Confirmer l'abandon</h2><p>Les réponses, mesures et photos de cette intervention seront <b>définitivement supprimées</b> de cet appareil.</p><div class="nav"><button data-close>Non, garder</button><button class="go" data-abandon2>Oui, supprimer</button></div>`);
     $('#dlg').querySelector('[data-abandon2]').onclick = fin;
@@ -833,7 +892,7 @@ function couleurs() { app.querySelectorAll('[data-req]').forEach(couleur); }
 function majItem(id) {
   const i = ITEMS[id], el = document.getElementById('it_' + id); if (!i || !el) return;
   const t = i.type || 'check', r = repOf(i), miss = itemManque(i).length;
-  el.classList.remove('miss', 'done', 'C', 'E', 'SO');
+  el.classList.remove('miss', 'done', 'C', 'E', 'SO'); el.classList.toggle('repris', !!r.repris);
   el.classList.add(miss ? 'miss' : (t === 'check' && r.v) ? r.v : 'done');
 }
 
@@ -841,7 +900,7 @@ app.addEventListener('input', e => {
   const t = e.target, d = t.dataset;
   couleur(t);
   if (d.m) { S.dossier.machine[d.m] = t.value; save(); if (t.tagName === 'SELECT') rerender(); else refreshNav(); return; }
-  if (d.i && d.k) { const r = S.cur.rep[d.i] ||= {}; r[d.k] = t.type === 'checkbox' ? t.checked : t.value; save(); if (t.type === 'checkbox' || t.tagName === 'SELECT') rerender(); else { majItem(d.i); refreshNav(); } return; }
+  if (d.i && d.k) { const r = S.cur.rep[d.i] ||= {}; r[d.k] = t.type === 'checkbox' ? t.checked : t.value; if (d.k === 'v' || d.k === 'autre') { if (r.repris) { delete r.repris; app.querySelector(`#it_${CSS.escape(d.i)} .reprisBox`)?.remove(); } } save(); if (t.type === 'checkbox' || t.tagName === 'SELECT') rerender(); else { majItem(d.i); refreshNav(); } return; }
   if (d.ms) { (S.cur.mes[d.ms] ||= {}).v = t.value.replace(',', '.'); save(); const el = document.getElementById('it_ms_' + d.ms); if (el) { const ok = num(t.value) != null; el.classList.toggle('miss', !ok); el.classList.toggle('done', ok); } refreshNav(); return; }
   if (d.rem) { (S.cur.rem ||= {})[d.rem] = t.value; save(); return; }
   if (d.sy) { S.cur.synth[d.sy] = t.type === 'checkbox' ? t.checked : t.value; save(); refreshNav(); return; }

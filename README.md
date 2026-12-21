@@ -13,6 +13,7 @@ Logiciel libre (licence MIT) : CTA peut le modifier, le faire évoluer ou le con
 | `config/refrigerants.js` | Réfrigérants : classe, LFL, GWP, tables pression-température | Rarement (généré) |
 | `app.js` | Logique de l'application | Développeur |
 | `schemas.js` | Schémas de zone de sécurité (SVG) selon l'emplacement | Développeur |
+| `docx.js` | Export Word (.docx) du protocole, sans librairie externe | Développeur |
 | `index.html` | Mise en page et styles | Développeur |
 | `sw.js`, `manifest.webmanifest` | Fonctionnement hors ligne et installation sur l'écran d'accueil | Développeur |
 

@@ -95,6 +95,12 @@ dialog textarea{min-height:200px;font-size:12px;font-family:ui-monospace,monospa
 .titreDoc.MES{background:#e20040}.titreDoc.ENT{background:#1f3a5f}
 .card.tabc{border-left:5px solid #c9cbcf}.card.tabc.MES{border-left-color:#e20040}.card.tabc.ENT{border-left-color:#1f3a5f}
 .card .row{display:flex;gap:8px;flex-wrap:wrap}.card .row button{flex:1;min-height:40px;border:1px solid #c9cbcf;background:#fff;border-radius:8px;font:inherit;font-size:15px}.card .row button.go{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.item.repris{border-left-color:#f39200;background:light-dark(#fff7e8,#2a2216)}
+.reprisBox{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0;padding:6px 8px;border-radius:6px;background:#fde7c4;color:#7a4a00;font-size:13px;font-weight:600}
+.reprisBox button{border:1px solid #f39200;background:#fff;color:#7a4a00;border-radius:6px;padding:6px 10px;font:inherit;font-weight:700;min-height:36px}
+.card .row button.del{border-color:#e20040;color:#e20040;font-weight:600}
+h1.accueil{margin-bottom:24px}
+.doc .hd{margin-bottom:18px!important}
 @media print{.bandeau{display:none!important}header.top,.noprint,.nav{display:none!important}body{background:#fff}main{max-width:none;padding:0}.doc{padding:0;border-radius:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -109,6 +115,7 @@ dialog textarea{min-height:200px;font-size:12px;font-family:ui-monospace,monospa
 <script src="config/refrigerants.js"></script>
 <script src="config/questionnaire.js"></script>
 <script src="schemas.js"></script>
+<script src="docx.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
