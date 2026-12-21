@@ -89,12 +89,19 @@ dialog textarea{min-height:200px;font-size:12px;font-family:ui-monospace,monospa
 .doc .sig img{height:70px}.doc .pb{break-before:page}
 .doc .phgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.doc .phgrid figure{margin:0;break-inside:avoid}.doc img.ph{width:100%;height:auto;max-height:180px;object-fit:contain;display:block}.doc figcaption{font-size:11px}
 .doc .schemaFig{border:0;padding:0;break-inside:avoid}.doc .schema{max-width:360px;margin:0}.doc .schemaFig ul{font-size:11px}
-@media print{header.top,.noprint,.nav{display:none!important}body{background:#fff}main{max-width:none;padding:0}.doc{padding:0;border-radius:0}}
+.bandeau{position:sticky;top:53px;z-index:4;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;justify-content:center;padding:7px 12px;color:#fff;font-size:13px;text-align:center}
+.bandeau[hidden]{display:none}.bandeau b{font-size:16px;letter-spacing:.06em}.bandeau.MES{background:#e20040}.bandeau.ENT{background:#1f3a5f}
+.titreDoc{display:inline-block;font-size:21px;font-weight:800;letter-spacing:.04em;color:#fff;padding:5px 12px;border-radius:4px;margin-bottom:4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.titreDoc.MES{background:#e20040}.titreDoc.ENT{background:#1f3a5f}
+.card.tabc{border-left:5px solid #c9cbcf}.card.tabc.MES{border-left-color:#e20040}.card.tabc.ENT{border-left-color:#1f3a5f}
+.card .row{display:flex;gap:8px;flex-wrap:wrap}.card .row button{flex:1;min-height:40px;border:1px solid #c9cbcf;background:#fff;border-radius:8px;font:inherit;font-size:15px}.card .row button.go{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+@media print{.bandeau{display:none!important}header.top,.noprint,.nav{display:none!important}body{background:#fff}main{max-width:none;padding:0}.doc{padding:0;border-radius:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header class="top"><img src="assets/logo.jpg" alt="CTA Klima Kälte Wärme"><b>Protocoles terrain</b><span class="sp"></span><button id="homeBtn" type="button">Accueil</button></header>
+<div id="bandeau" class="bandeau" hidden></div>
 <main id="app"><p>Chargement…</p></main>
 <input type="file" id="fileIn" accept=".json,application/json" hidden>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>

@@ -15,9 +15,38 @@ const KEY = 'cta-protocoles-v2';
 const LIB = { C: 'Conforme', E: 'Non conforme', SO: 'Sans objet' };
 
 /* ---------- État ---------- */
-let S = { dossier: null, cur: null, view: 'home', sec: null };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Mémoire de l\'appareil pleine : enregistre le dossier puis supprime des photos.'); } };
-const load = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); if (v) S = v; } catch (e) {} };
+/* Plusieurs dossiers ouverts en même temps (« onglets ») : S.tabs = [{ id, dossier, cur, sec }], S.act = onglet actif.
+   S.dossier, S.cur et S.sec désignent toujours l'onglet actif. Sauvegarde sur l'appareil (IndexedDB, hors ligne). */
+let S;
+const tab = () => S.tabs.find(t => t.id === S.act) || null;
+function attach(v) {
+  if (v && !v.tabs) { // ancien format (une seule intervention)
+    const o = v; v = { tabs: [], act: null, view: o.view || 'home', voir: o.voir ?? null };
+    if (o.dossier) { const id = 't' + Date.now().toString(36); v.tabs.push({ id, dossier: o.dossier, cur: o.cur || null, sec: o.sec || null }); v.act = id; }
+  }
+  v ||= { tabs: [], act: null, view: 'home', voir: null };
+  for (const k of ['dossier', 'cur', 'sec']) Object.defineProperty(v, k, { configurable: true, enumerable: false,
+    get() { return tab()?.[k] ?? null; }, set(x) { const t = tab(); if (t) t[k] = x; } });
+  return v;
+}
+S = attach(null);
+function newTab(dossier) { const t = { id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), dossier, cur: null, sec: null }; S.tabs.push(t); S.act = t.id; S.voir = null; return t; }
+const DB = { db: null,
+  open() { return new Promise(ok => { try { const r = indexedDB.open('cta-protocoles', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { DB.db = r.result; ok(); }; r.onerror = () => ok(); } catch (e) { ok(); } }); },
+  get() { return new Promise(ok => { if (!DB.db) return ok(null); try { const q = DB.db.transaction('kv').objectStore('kv').get('etat'); q.onsuccess = () => ok(q.result ?? null); q.onerror = () => ok(null); } catch (e) { ok(null); } }); },
+  put(txt) { if (!DB.db) return false; try { const t = DB.db.transaction('kv', 'readwrite'); t.objectStore('kv').put(txt, 'etat'); t.onerror = () => toast('Mémoire de l\'appareil pleine : enregistre et ferme des dossiers.'); return true; } catch (e) { return false; } } };
+let saveT = null;
+const flush = () => { clearTimeout(saveT); saveT = null; const txt = JSON.stringify(S); if (!DB.put(txt)) { try { localStorage.setItem(KEY, txt); } catch (e) { toast('Mémoire de l\'appareil pleine : enregistre et ferme des dossiers.'); } } };
+const save = () => { clearTimeout(saveT); saveT = setTimeout(flush, 250); };
+document.addEventListener('visibilitychange', () => { if (document.hidden && saveT) flush(); });
+addEventListener('pagehide', () => { if (saveT) flush(); });
+const load = async () => {
+  await DB.open();
+  let txt = await DB.get();
+  if (txt == null) { try { txt = localStorage.getItem(KEY); } catch (e) {} }
+  try { S = attach(txt ? JSON.parse(txt) : null); } catch (e) { S = attach(null); }
+  try { navigator.storage?.persist?.(); } catch (e) {}
+};
 const fluide = () => CFG.refrigerants.find(f => f.id === S.dossier?.machine?.fluide);
 
 /* ---------- Contexte : tout ce qui se déduit du dossier ---------- */
@@ -396,24 +425,51 @@ function schemaDonnees() {
 }
 
 /* ---------- Rendu : accueil ---------- */
+const typeLib = t => t === 'MES' ? 'Mise en service' : 'Entretien';
+function tabResume(t) {
+  const m = t.dossier.machine || {};
+  let etat = 'Dossier ouvert, pas d\'intervention en cours';
+  if (t.cur) { const keep = S.act; S.act = t.id; const n = sections().reduce((a, x) => a + manquants(x).length, 0); S.act = keep; etat = `${typeLib(t.cur.type)} en cours · ${n ? n + ' champ(s) à remplir' : 'prête à générer'}`; }
+  return { titre: `N° ASS ${m.ass || '–'}${m.client ? ' · ' + m.client : ''}`, sous: `${[m.marque, m.modele].filter(Boolean).join(' ')}${m.objet ? ' · ' + m.objet : ''}`, etat };
+}
 function vHome() {
-  const d = S.dossier, m = d?.machine;
-  let h = `<h1>Protocoles de mise en service et d'entretien</h1><p class="lead">Questionnaire guidé, checklist de sécurité selon le réfrigérant, protocole PDF. Fonctionne hors ligne.</p>`;
-  if (S.cur) h += `<button class="btn main" data-a="reprendre"><b>Reprendre l'intervention en cours</b><small>${esc(S.cur.type === 'MES' ? 'Mise en service' : 'Entretien')} · ${esc(m?.ass)} · ${esc(m?.client)}</small></button>
-    <button class="btn" data-a="abandon"><b>Abandonner l'intervention en cours</b><small>Les réponses saisies seront perdues</small></button>`;
-  if (d) {
-    h += `<div class="card"><b>Dossier ouvert : n° ASS ${esc(m.ass || '–')}</b><div class="muted">${esc(m.client || '')} · ${esc(m.marque || '')} ${esc(m.modele || '')} · ${esc(fluide()?.nom || '')}</div>`;
-    if (d.interventions.length) h += `<div class="small" style="margin-top:8px">${d.interventions.map((x, k) => `${fmtDate(x.date)} · ${x.type === 'MES' ? 'Mise en service' : 'Entretien'} · ${esc(x.verdict)} <button class="lnk" data-a="voir" data-k="${k}">voir</button>`).join('<br>')}</div>`;
-    h += `</div>`;
-    if (!S.cur) h += `<button class="btn main" data-a="nouvelle"><b>Démarrer une intervention</b><small>Mise en service ou entretien sur cette machine</small></button>`;
-    h += `<button class="btn" data-a="editMachine"><b>Compléter le dossier machine</b><small>Préparation au bureau (chef de projet)</small></button>
-          <button class="btn" data-a="exporter"><b>Enregistrer le dossier</b><small>Fichier à déposer dans SharePoint</small></button>`;
+  S.voir = null;
+  // Démarrage abandonné avant « Commencer » : on ne garde pas l'onglet vide
+  const vide = S.tabs.filter(t => t.tmp && !t.cur); if (vide.length) { S.tabs = S.tabs.filter(t => !vide.includes(t)); if (!tab()) S.act = null; save(); }
+  let h = `<h1>Protocoles de mise en service et d'entretien</h1>`;
+  h += `<button class="btn main" data-a="demarrer"><b>Démarrer une intervention</b><small>Mise en service ou entretien, sur support vierge ou dossier préparé</small></button>
+    <button class="btn" data-a="creer"><b>Préparer un nouveau dossier</b><small>Client, machine, réfrigérant, emplacement : à enregistrer sur SharePoint</small></button>
+    <button class="btn" data-a="ouvrir"><b>Ouvrir un dossier existant</b><small>Consulter ou compléter un dossier (.json) depuis SharePoint / OneDrive</small></button>`;
+  if (S.tabs.length) {
+    h += `<h2>En cours sur cet appareil (${S.tabs.length})</h2>`;
+    for (const t of S.tabs) {
+      const r = tabResume(t);
+      h += `<div class="card tabc${t.cur ? ' enc ' + t.cur.type : ''}"><b>${esc(r.titre)}</b><div class="muted">${esc(r.sous)}</div><div class="small" style="margin:4px 0 8px"><b>${esc(r.etat)}</b></div>
+        <div class="row"><button class="go" data-a="tabOpen" data-t="${t.id}">${t.cur ? 'Reprendre' : 'Ouvrir'}</button><button data-a="tabSave" data-t="${t.id}">Enregistrer</button><button data-a="tabClose" data-t="${t.id}">${t.cur ? 'Abandonner' : 'Fermer'}</button></div></div>`;
+    }
+    h += `<p class="small muted">Tout reste en mémoire sur cet appareil, même sans réseau. Enregistre chaque dossier sur SharePoint dès que possible.</p>`;
   }
-  h += `<h2>Autre dossier</h2>
-    <button class="btn" data-a="ouvrir"><b>Ouvrir un dossier machine</b><small>Fichier .json depuis SharePoint / OneDrive</small></button>
-    <button class="btn" data-a="creer"><b>Préparer un nouveau dossier</b><small>Client, machine, réfrigérant, emplacement</small></button>
-    <button class="btn" data-a="exemple"><b>Charger un exemple</b><small>PAC air-eau R290, pour essayer l'outil</small></button>`;
+  h += `<button class="btn" data-a="exemple"><b>Charger un exemple</b><small>PAC air-eau R290, pour essayer l'outil</small></button>`;
   app.innerHTML = h;
+}
+function vDossier() {
+  const d = S.dossier, m = d.machine;
+  let h = `<h1>Dossier n° ASS ${esc(m.ass || '–')}</h1><div class="card"><div class="muted">${esc(m.client || '')} · ${esc(m.marque || '')} ${esc(m.modele || '')} · ${esc(fluide()?.nom || '')}</div>`;
+  h += d.interventions.length ? `<div class="small" style="margin-top:8px">${d.interventions.map((x, k) => `${fmtDate(x.date)} · ${typeLib(x.type)} · ${esc(x.verdict)} <button class="lnk" data-a="voir" data-k="${k}">voir</button>`).join('<br>')}</div>` : `<div class="small" style="margin-top:8px">Aucune intervention enregistrée.</div>`;
+  h += `</div>`;
+  h += S.cur ? `<button class="btn main" data-a="reprendre"><b>Reprendre l'intervention en cours</b><small>${typeLib(S.cur.type)} · ${fmtDate(S.cur.date)} · ${esc(S.cur.technicien)}</small></button>`
+             : `<button class="btn main" data-a="nouvelle"><b>Démarrer une intervention</b><small>Mise en service ou entretien sur cette machine</small></button>`;
+  h += `<button class="btn" data-a="editMachine"><b>Compléter le dossier machine</b><small>Client, machine, réfrigérant, emplacement</small></button>
+    <button class="btn" data-a="exporter"><b>Enregistrer le dossier</b><small>Fichier à déposer sur SharePoint</small></button>
+    <button class="btn" data-a="tabClose" data-t="${S.act}"><b>${S.cur ? 'Abandonner l\'intervention en cours' : 'Fermer ce dossier'}</b><small>${S.cur ? 'Les réponses saisies seront perdues' : 'Pense à l\'avoir enregistré'}</small></button>
+    <div class="nav"><button data-a="home">Accueil</button></div>`;
+  app.innerHTML = h;
+}
+function vSource() {
+  app.innerHTML = `<h1>Démarrer une intervention</h1><p class="lead">Partir de quoi ?</p>
+  <button class="btn main" data-a="srcPrep"><b>Dossier préparé</b><small>Fichier du chef de projet sur SharePoint / OneDrive (à rendre disponible hors connexion avant de partir)</small></button>
+  <button class="btn" data-a="srcVierge"><b>Support vierge</b><small>Les données de la machine sont saisies sur place</small></button>
+  <div class="nav"><button data-a="home">Annuler</button></div>`;
 }
 
 /* ---------- Rendu : dossier machine ---------- */
@@ -433,26 +489,28 @@ function champsMachine(m) {
   return h;
 }
 function vMachine() {
-  app.innerHTML = `<h1>Dossier machine</h1><p class="lead">À préparer au bureau avec tout ce qui est connu. Le technicien confirmera sur place.</p>${champsMachine(S.dossier.machine)}
-  <div class="nav"><button data-a="home">Retour</button><button class="go" data-a="exporter">Enregistrer le dossier</button></div>`;
+  app.innerHTML = `<h1>Dossier machine</h1><p class="lead">Remplis tout ce qui est connu. Le reste sera complété sur place lors de l'intervention.</p>${champsMachine(S.dossier.machine)}
+  <button class="btn main" data-a="exporter" style="margin-top:18px"><b>Enregistrer le dossier</b><small>Fichier à déposer sur SharePoint, à l'endroit de ton choix</small></button>
+  ${S.cur ? '' : `<button class="btn" data-a="nouvelle"><b>Démarrer l'intervention maintenant</b><small>Mise en service ou entretien sur cette machine</small></button>`}
+  <div class="nav"><button data-a="dossier">Retour au dossier</button><button data-a="home">Accueil</button></div>`;
 }
 
 /* ---------- Rendu : démarrage ---------- */
 function vStart() {
   const t = L.techniciens;
-  app.innerHTML = `<h1>Nouvelle intervention</h1>
+  app.innerHTML = `<h1>Nouvelle intervention</h1><p class="lead">N° ASS ${esc(S.dossier.machine.ass || 'à saisir sur place')}${S.dossier.machine.client ? ' · ' + esc(S.dossier.machine.client) : ''}</p>
   <label class="f">Type d'intervention</label>
   <div class="seg" id="typeSeg"><button class="x" data-t="MES">Mise en service</button><button class="x" data-t="ENT">Entretien</button></div>
   <label class="f" for="s_tech">Technicien</label>${t.length ? `<select id="s_tech"><option value="">Choisir…</option>${t.map(x => `<option>${esc(x)}</option>`).join('')}</select>` : `<input id="s_tech" autocomplete="name">`}
   <label class="f" for="s_date">Date</label><input type="date" id="s_date" value="${today()}">
-  <div class="nav"><button data-a="home">Annuler</button><button class="go" data-a="go">Commencer</button></div>`;
+  <div class="nav"><button data-a="startCancel">Annuler</button><button class="go" data-a="go">Commencer</button></div>`;
   let typ = null;
   app.querySelectorAll('#typeSeg button').forEach(b => b.onclick = () => { typ = b.dataset.t; app.querySelectorAll('#typeSeg button').forEach(x => x.classList.toggle('on', x === b)); });
   app.querySelector('[data-a=go]').onclick = () => {
     const tech = $('#s_tech').value.trim();
     if (!typ || !tech) return toast('Choisis le type d\'intervention et le technicien.');
     S.cur = { id: Date.now().toString(36), type: typ, date: $('#s_date').value || today(), technicien: tech, identOk: false, rep: {}, mes: {}, synth: {}, rem: {} };
-    S.view = 'sommaire'; save(); render();
+    delete tab().tmp; S.view = 'sommaire'; save(); render(); scrollTo(0, 0);
   };
 }
 
@@ -460,7 +518,7 @@ function vStart() {
 function vSommaire() {
   const all = sections();
   const tot = all.reduce((n, s) => n + manquants(s).length, 0);
-  app.innerHTML = `<h1>${S.cur.type === 'MES' ? 'Mise en service' : 'Entretien'}</h1>
+  app.innerHTML = `<h1>Sommaire</h1>
   <p class="lead">N° ASS ${esc(S.dossier.machine.ass)} · ${esc(S.dossier.machine.client)} · ${fmtDate(S.cur.date)} · ${esc(S.cur.technicien)}</p>
   <ol class="steps">${all.map(s => { const n = manquants(s).length; return `<li><button data-sec="${s.id}"><span>${esc(s.titre)}</span><span class="pill ${n ? 'todo' : 'ok'}">${n ? n + ' à remplir' : 'complet'}</span></button></li>`; }).join('')}</ol>
   <button class="btn ${tot ? '' : 'main'}" data-a="protocole"><b>Voir le protocole</b><small>${tot ? `${tot} champ(s) à remplir avant de pouvoir le générer` : 'Prêt à générer'}</small></button>`;
@@ -547,7 +605,7 @@ function vSection() {
 }
 function vIdent() {
   const c = S.cur;
-  return `<p class="lead">Données préparées au bureau : vérifie-les sur la machine et corrige si besoin. Le réfrigérant détermine automatiquement la classe et la checklist de sécurité. Rouge = à remplir, vert = complet.</p>
+  return `<p class="lead">Vérifie les données sur la machine, complète et corrige si besoin. Le réfrigérant détermine automatiquement la classe et la checklist de sécurité. Rouge = à remplir, vert = complet.</p>
   ${champsMachine(S.dossier.machine)}
   <label class="chk" style="margin-top:18px"><input type="checkbox" id="identOk" ${c.identOk ? 'checked' : ''}> Données vérifiées sur place (plaque signalétique)</label>`;
 }
@@ -619,7 +677,7 @@ function protocoleHtml(cur) {
   const m = S.dossier.machine, f = fluide(), y = synthese(), c = ctx(), all = sections(), { res } = calculs();
   const mes = cur.type === 'MES';
   const charges = c.charges.map((x, k) => `C${k + 1} : ${r1(x)} kg`).join(' · ');
-  let h = `<div class="doc"><div class="hd"><img class="logo" src="assets/logo.jpg" alt="CTA"><div style="flex:1"><h1>Protocole ${mes ? 'de mise en service' : "d'entretien"}</h1><div>${esc(R.textes.entete)}</div></div><div style="text-align:right">N° ASS <b>${esc(m.ass)}</b><br>${fmtDate(cur.date)}<br>${esc(cur.technicien)}</div></div>
+  let h = `<div class="doc"><div class="hd"><img class="logo" src="assets/logo.jpg" alt="CTA"><div style="flex:1"><div class="titreDoc ${cur.type}">PROTOCOLE ${mes ? 'DE MISE EN SERVICE' : "DE SERVICE D'ENTRETIEN"}</div><div>${esc(R.textes.entete)}</div></div><div style="text-align:right">N° ASS <b>${esc(m.ass)}</b><br>${fmtDate(cur.date)}<br>${esc(cur.technicien)}</div></div>
   <table><tr><th>Client</th><td>${esc(m.client)}</td><th>Adresse</th><td>${esc(m.adresse)}<br>${esc(m.objet)}</td></tr>
   <tr><th>Machine</th><td>${esc(m.marque)} ${esc(m.modele)} · ${esc(m.fonction)} · ${esc(m.type)}<br>Compresseur : ${esc(m.cprMarque === 'Autre' ? m.cprMarqueAutre : m.cprMarque)} ${esc(m.cprType === 'Autre' ? m.cprTypeAutre : m.cprType)}</td><th>N° de série</th><td>${esc(m.serie)}</td></tr>
   <tr><th>Réfrigérant</th><td>${esc(f?.nom)} (classe ${esc(f?.classe)}) · ${charges}${m.vignette ? ` · vignette ${esc(m.vignette)}` : ''}</td><th>Emplacement</th><td>${esc(L.emplacements.find(e => e.id === m.empl)?.nom)} · accès ${esc(m.accesCat)}</td></tr>
@@ -660,12 +718,12 @@ function protocoleHtml(cur) {
 function vProtocole() {
   const cur = S.voir != null ? S.dossier.interventions[S.voir] : S.cur;
   const total = S.voir == null ? sections().reduce((n, s) => n + manquants(s).length, 0) : 0;
-  let h = `<div class="noprint"><h1>Protocole</h1>`;
+  let h = `<div class="noprint"><h1>Protocole</h1>`; if (S.voir != null) h = `<div class="noprint"><h1>Protocole du ${fmtDate(cur.date)}</h1>`;
   if (total) h += `<div class="alert">Il reste ${total} champ(s) à remplir : le protocole ne peut pas encore être généré.</div><button class="btn" data-a="sommaire"><b>Retour au sommaire</b></button></div>`;
   else {
     h += `<button class="btn main" data-a="print"><b>Générer le PDF</b><small>Imprimer → Enregistrer en PDF ou partager</small></button>`;
     if (S.voir == null) h += `<button class="btn" data-a="terminer"><b>Terminer l'intervention</b><small>Ajoute l'intervention au dossier machine, puis enregistre le dossier</small></button>`;
-    h += `<button class="btn" data-a="${S.voir == null ? 'sommaire' : 'home'}"><b>Retour</b></button></div>` + protocoleHtml(cur);
+    h += `<button class="btn" data-a="${S.voir == null ? 'sommaire' : 'dossier'}"><b>Retour</b></button></div>` + protocoleHtml(cur);
   }
   app.innerHTML = h;
 }
@@ -674,13 +732,14 @@ function vProtocole() {
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 3200); }
 function nomFichier() { const m = S.dossier.machine; return `Dossier_ASS_${(m.ass || 'sans-numero').replace(/[^\w-]+/g, '_')}.json`; }
 function exporter() {
-  const txt = JSON.stringify(S.dossier, null, 1), name = nomFichier();
+  // Le fichier contient aussi l'intervention en cours (reprise possible sur un autre appareil)
+  const txt = JSON.stringify(S.cur ? { ...S.dossier, enCours: S.cur } : S.dossier, null, 1), name = nomFichier();
   try {
     const b = new Blob([txt], { type: 'application/json' }), a = document.createElement('a');
     a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   } catch (e) {}
-  dialog(`<h2>Enregistrer le dossier</h2><p>Le fichier <b>${esc(name)}</b> est téléchargé : dépose-le dans la bibliothèque SharePoint « Dossiers machines ». Si le téléchargement est bloqué, copie le contenu ci-dessous dans un fichier portant ce nom.</p><textarea readonly>${esc(txt)}</textarea><div class="nav"><button data-copy>Copier</button><button class="go" data-close>Fermer</button></div>`, txt);
+  dialog(`<h2>Enregistrer le dossier</h2><p>Le fichier <b>${esc(name)}</b> est téléchargé : dépose-le sur SharePoint, à l'endroit de ton choix (bibliothèque « Dossiers machines »).${S.cur ? ' Il contient aussi l\'intervention en cours, qui pourra être reprise.' : ''} Si le téléchargement est bloqué, copie le contenu ci-dessous dans un fichier portant ce nom.</p><textarea readonly>${esc(txt)}</textarea><div class="nav"><button data-copy>Copier</button><button class="go" data-close>Fermer</button></div>`, txt);
 }
 function dialog(html, copyTxt) {
   const d = $('#dlg'); $('#dlgBody').innerHTML = html;
@@ -725,14 +784,21 @@ app.addEventListener('click', e => {
   const go = v => { S.view = v; S.voir = null; save(); render(); scrollTo(0, 0); };
   switch (a) {
     case 'home': return go('home');
+    case 'dossier': return go('dossier');
     case 'reprendre': case 'sommaire': return go('sommaire');
     case 'nouvelle': return go('start');
     case 'editMachine': return go('machine');
     case 'exporter': return exporter();
-    case 'ouvrir': return $('#fileIn').click();
-    case 'creer': return confirmLoss(() => { S.dossier = nouveauDossier(); S.cur = null; go('machine'); });
-    case 'exemple': return confirmLoss(() => { S.dossier = exemple(); S.cur = null; go('home'); });
-    case 'abandon': return confirmLoss(() => { S.cur = null; go('home'); toast('Intervention abandonnée'); });
+    case 'demarrer': return go('source');
+    case 'srcVierge': newTab(nouveauDossier()).tmp = true; return go('start');
+    case 'srcPrep': S.ouvrirPour = 'start'; return $('#fileIn').click();
+    case 'ouvrir': S.ouvrirPour = 'dossier'; return $('#fileIn').click();
+    case 'creer': newTab(nouveauDossier()); return go('machine');
+    case 'exemple': newTab(exemple()); return go('dossier');
+    case 'startCancel': { const t = tab(); if (t?.tmp) { S.tabs = S.tabs.filter(x => x !== t); S.act = null; return go('home'); } return go('dossier'); }
+    case 'tabOpen': { S.act = b.dataset.t; const t = tab(); return go(t.cur ? 'sommaire' : 'dossier'); }
+    case 'tabSave': { S.act = b.dataset.t; save(); return exporter(); }
+    case 'tabClose': return fermerTab(b.dataset.t);
     case 'voir': S.voir = +b.dataset.k; S.view = 'protocole'; save(); return render();
     case 'protocole': return go('protocole');
     case 'print': try { window.print(); } catch (er) {} return toast('Si rien ne s\'ouvre, l\'impression est bloquée ici : elle fonctionne dans l\'application installée.');
@@ -745,14 +811,19 @@ app.addEventListener('click', e => {
     }
   }
 });
-// Intervention en cours : on demande avant de la perdre (au lieu de bloquer)
-function confirmLoss(suite) {
-  if (!S.cur) return suite();
-  dialog(`<h2>Abandonner l'intervention en cours ?</h2><p>${esc(S.cur.type === 'MES' ? 'Mise en service' : 'Entretien')} du ${esc(fmtDate(S.cur.date))} : les réponses saisies seront perdues. Le dossier machine n'est pas modifié.</p><div class="nav"><button data-close>Garder</button><button class="go" data-abandon>Abandonner</button></div>`);
+// Fermer un dossier / abandonner une intervention : double confirmation s'il y a une intervention en cours
+function fermerTab(id) {
+  const t = S.tabs.find(x => x.id === id); if (!t) return;
+  const fin = () => { $('#dlg').close(); S.tabs = S.tabs.filter(x => x !== t); if (S.act === id) S.act = null; S.view = 'home'; S.voir = null; save(); render(); scrollTo(0, 0); toast(t.cur ? 'Intervention abandonnée' : 'Dossier fermé'); };
+  const m = t.dossier.machine || {};
+  if (!t.cur) {
+    dialog(`<h2>Fermer ce dossier ?</h2><p>N° ASS ${esc(m.ass || '–')} : il sera retiré de cet appareil. Les modifications non enregistrées sur SharePoint seront perdues.</p><div class="nav"><button data-close>Garder</button><button class="go" data-ok>Fermer</button></div>`);
+    $('#dlg').querySelector('[data-ok]').onclick = fin; return;
+  }
+  dialog(`<h2>Abandonner l'intervention ?</h2><p>${typeLib(t.cur.type)} du ${esc(fmtDate(t.cur.date))}, n° ASS ${esc(m.ass || '–')} : les réponses saisies seront perdues.</p><div class="nav"><button data-close>Garder</button><button class="go" data-abandon>Abandonner</button></div>`);
   $('#dlg').querySelector('[data-abandon]').onclick = () => {
-    // Deuxième confirmation
-    dialog(`<h2>Confirmer l'abandon</h2><p>Les réponses, mesures et photos de cette intervention seront <b>définitivement supprimées</b>.</p><div class="nav"><button data-close>Non, garder</button><button class="go" data-abandon2>Oui, supprimer</button></div>`);
-    $('#dlg').querySelector('[data-abandon2]').onclick = () => { $('#dlg').close(); suite(); };
+    dialog(`<h2>Confirmer l'abandon</h2><p>Les réponses, mesures et photos de cette intervention seront <b>définitivement supprimées</b> de cet appareil.</p><div class="nav"><button data-close>Non, garder</button><button class="go" data-abandon2>Oui, supprimer</button></div>`);
+    $('#dlg').querySelector('[data-abandon2]').onclick = fin;
   };
 }
 function refreshNav() { const all = sections(), s = all.find(x => x.id === S.sec), n = s ? manquants(s).length : 0, b = app.querySelector('.nav .go'); if (b && S.view === 'section') b.textContent = b.textContent.replace(/ \(\d+\)$/, '') + (n ? ` (${n})` : ''); }
@@ -794,22 +865,33 @@ app.addEventListener('change', e => {
 $('#fileIn').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(txt => {
-    try { const d = JSON.parse(txt); if (d.format !== 'cta-dossier-machine') throw 0; confirmLoss(() => { S.cur = null; S.dossier = d; S.view = 'home'; save(); render(); toast('Dossier ouvert'); }); }
+    try {
+      const d = JSON.parse(txt); if (d.format !== 'cta-dossier-machine') throw 0;
+      const enCours = d.enCours || null; delete d.enCours;
+      const t = newTab(d); t.cur = enCours;
+      S.view = t.cur ? 'sommaire' : S.ouvrirPour === 'start' ? 'start' : 'dossier';
+      if (S.ouvrirPour === 'start' && !t.cur) t.tmp = true;
+      save(); render(); scrollTo(0, 0); toast(t.cur ? 'Intervention en cours reprise' : 'Dossier ouvert');
+    }
     catch (er) { toast('Ce fichier n\'est pas un dossier machine CTA.'); }
   });
   e.target.value = '';
 });
-$('#homeBtn').onclick = () => { S.view = 'home'; S.voir = null; save(); render(); };
+$('#homeBtn').onclick = () => { S.view = 'home'; S.voir = null; save(); render(); scrollTo(0, 0); };
 
 function render() {
-  if (!S.dossier && S.view !== 'home') S.view = 'home';
-  if (!S.cur && ['sommaire', 'section'].includes(S.view)) S.view = 'home';
-  ({ home: vHome, machine: vMachine, start: vStart, sommaire: vSommaire, section: vSection, protocole: vProtocole }[S.view] || vHome)();
+  if (!S.dossier && !['home', 'source'].includes(S.view)) S.view = 'home';
+  if (!S.cur && ['sommaire', 'section'].includes(S.view)) S.view = 'dossier';
+  ({ home: vHome, source: vSource, dossier: vDossier, machine: vMachine, start: vStart, sommaire: vSommaire, section: vSection, protocole: vProtocole }[S.view] || vHome)();
+  // Bandeau permanent : type d'intervention visible d'un coup d'œil
+  const bd = $('#bandeau'), on = S.cur && S.voir == null && ['sommaire', 'section', 'protocole'].includes(S.view);
+  bd.hidden = !on;
+  if (on) { const m = S.dossier.machine; bd.className = 'bandeau ' + S.cur.type; bd.innerHTML = `<b>${S.cur.type === 'MES' ? 'MISE EN SERVICE' : "SERVICE D'ENTRETIEN"}</b><span>N° ASS ${esc(m.ass || '–')}${m.client ? ' · ' + esc(m.client) : ''}</span>`; }
   couleurs();
 }
 
 // Démarrage : état sauvegardé sur l'appareil (et dans l'aperçu Claude)
-const start = data => { if (data?.S) S = data.S; else load(); render(); window.claude?.hot?.snapshot?.(() => ({ S })); };
+const start = async data => { if (data?.S) { await DB.open(); S = attach(data.S); } else await load(); render(); window.claude?.hot?.snapshot?.(() => ({ S })); };
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 
 // Hors ligne : service worker (ignoré là où il n'est pas permis)
