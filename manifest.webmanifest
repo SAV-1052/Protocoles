@@ -1,0 +1,10 @@
+{
+  "name": "Protocoles terrain CTA",
+  "short_name": "Protocoles CTA",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#e9eaec",
+  "theme_color": "#e20040",
+  "lang": "fr",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

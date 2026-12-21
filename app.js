@@ -1,0 +1,806 @@
+/* Protocoles terrain CTA — application (licence MIT).
+   La logique est ici ; les questions, checklists, réfrigérants et seuils sont dans config/. */
+{
+const CFG = window.CFG, R = CFG.regles, L = CFG.listes;
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const fmtDate = s => s ? s.split('-').reverse().join('.') : '';
+const addMonths = (s, m) => { const [y, mo, d] = s.split('-').map(Number); const t = new Date(y, mo - 1 + m, d); return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`; };
+const num = v => (v === '' || v == null || isNaN(+String(v).replace(',', '.'))) ? null : +String(v).replace(',', '.');
+const r1 = v => v == null ? '–' : (Math.round(v * 10) / 10).toLocaleString('fr-CH');
+const r2 = v => v == null ? '–' : (Math.round(v * 100) / 100).toLocaleString('fr-CH');
+const KEY = 'cta-protocoles-v2';
+const LIB = { C: 'Conforme', E: 'Non conforme', SO: 'Sans objet' };
+
+/* ---------- État ---------- */
+let S = { dossier: null, cur: null, view: 'home', sec: null };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Mémoire de l\'appareil pleine : enregistre le dossier puis supprime des photos.'); } };
+const load = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); if (v) S = v; } catch (e) {} };
+const fluide = () => CFG.refrigerants.find(f => f.id === S.dossier?.machine?.fluide);
+
+/* ---------- Contexte : tout ce qui se déduit du dossier ---------- */
+function ctx() {
+  const m = S.dossier?.machine || {}, f = fluide() || {}, cl = f.classe || '';
+  const nC = +m.nC || 1;
+  const charges = Array.from({ length: nC }, (_, k) => num(m['charge_' + (k + 1)]));
+  const ok = charges.filter(x => x != null);
+  const fn = m.fonction || '';
+  const c = {
+    mes: S.cur?.type === 'MES', ent: S.cur?.type === 'ENT',
+    pac: fn.includes('PAC'), peg: fn.includes('PEG'),
+    ae: m.type === 'Air-eau', ee: m.type === 'Eau-eau',
+    classe: cl, A1: cl === 'A1', A2L: cl === 'A2L', A3: cl === 'A3', B2L: cl === 'B2L', R717: f.id === 'R717',
+    charges, charge: ok.length ? Math.max(...ok) : 0, chargeTot: ok.reduce((a, b) => a + b, 0),
+    ext: m.empl === 'ext', local: m.empl === 'local', enceinte: m.empl === 'enceinte', sdm: m.empl === 'sdm',
+    accesCat: m.accesCat || '', sousSol: m.sousSol === 'Oui',
+    contrebas: m.contrebas === 'Oui', abri: m.abri === 'Oui',
+    soupapes: m.soupapesPres === 'Oui', det: m.det === 'Oui',
+    chargeSurSite: m.chargeSurSite === 'Oui', turbo: m.cprMarque === 'Turbocor',
+    zoneR: num(m.zoneR)
+  };
+  c.rev = c.pac && c.peg;
+  const fourn = S.cur?.rep?.dg_fourn?.v;
+  c.detCTA = c.det && fourn === 'CTA';
+  c.detTiers = c.det && fourn === 'Autre entreprise';
+  const dims = [num(m.locL), num(m.locl), num(m.loch)];
+  c.volume = dims.every(x => x > 0) ? dims[0] * dims[1] * dims[2] : null;
+  c.inflammable = c.A2L || c.A3 || c.B2L;
+  c.int = c.local || c.enceinte || c.sdm;
+  c.sansRisque = (c.A3 && c.charge <= R.sansRisqueKg.A3) || (c.A2L && c.charge <= R.sansRisqueKg.A2L);
+  c.a3Petit = c.A3 && (c.local || c.enceinte) && c.charge <= R.limiteA3InterieurKg && !c.sansRisque;
+  c.a3Grand = c.A3 && c.int && c.charge > R.limiteA3InterieurKg;
+  c.ventilUrgence = 0.014 * Math.pow(c.chargeTot, 2 / 3) * 3600; // m³/h, SN EN 378-3 § 5.13.4
+  return c;
+}
+const fnCache = {};
+function test(si, c) {
+  if (!si) return true;
+  try { return !!(fnCache[si] ||= new Function('c', 'CFG', 'r', 'return (' + si + ')'))(c, CFG, id => S.cur?.rep?.[id]?.v); }
+  catch (e) { console.warn('Condition invalide :', si, e); return true; }
+}
+
+/* ---------- Échangeurs côté eau, selon la fonction et le type ---------- */
+function echangeurs(c) {
+  if (c.ee) return [{ id: 'ev', nom: 'Évaporateur', ev: true, cond: false }, { id: 'co', nom: 'Condenseur', ev: false, cond: true }];
+  if (c.ae) return [{ id: 'ech', nom: c.rev ? 'Échangeur à eau (condenseur en chaud, évaporateur en froid)' : c.pac ? 'Condenseur (eau chaude)' : 'Évaporateur (eau glacée)', ev: c.peg, cond: c.pac }];
+  return [];
+}
+
+/* ---------- Champs du dossier machine (préparés au bureau, confirmés sur place) ----------
+   Tous obligatoires, sauf indication contraire (req: false ou fonction). */
+function machineFields(m) {
+  const c = ctx(), F = [], g = t => F.push({ g: t }), f = o => F.push(o);
+  g('Client et site');
+  f({ id: 'ass', t: 'N° ASS' });
+  f({ id: 'client', t: 'Client / installateur' });
+  f({ id: 'adresse', t: "Adresse de l'installation" });
+  f({ id: 'objet', t: 'Emplacement exact de la machine (ex. toiture bâtiment B)' });
+  f({ id: 'acces', t: 'Accès à la machine (clé, code, échelle, nacelle…)' });
+  f({ id: 'contactNom', t: 'Contact sur site : nom' });
+  f({ id: 'contactTel', t: 'Contact sur site : téléphone', tel: 1 });
+  g('Intervenants');
+  for (const [k, nom] of INTERVENANTS) { f({ id: 'int_' + k, t: `${nom} : entreprise`, note: k === 'mcr' ? 'ou « aucune »' : '' }); f({ id: 'int_' + k + 'C', t: `${nom} : contact`, req: false, note: 'facultatif' }); }
+  g('Machine');
+  f({ id: 'marque', t: 'Marque', list: 1 });
+  f({ id: 'modele', t: 'Modèle' });
+  f({ id: 'serie', t: 'N° de série' });
+  f({ id: 'fonction', t: 'Fonction', opts: L.fonctions });
+  f({ id: 'type', t: 'Type', opts: L.types, info: m.type ? `Source : ${m.type === 'Air-eau' ? 'air' : 'eau'}` : '' });
+  f({ id: 'cprMarque', t: 'Compresseur : marque', opts: L.marquesCompresseur });
+  if (m.cprMarque === 'Autre') f({ id: 'cprMarqueAutre', t: 'Préciser la marque du compresseur' });
+  f({ id: 'cprType', t: 'Compresseur : type', opts: L.typesCompresseur });
+  if (m.cprType === 'Autre') f({ id: 'cprTypeAutre', t: 'Préciser le type de compresseur' });
+  f({ id: 'nC', t: 'Nombre de circuits frigorifiques', opts: ['1', '2', '3', '4'] });
+  f({ id: 'nCpr', t: 'Compresseurs par circuit', opts: ['1', '2', '3', '4'] });
+  if (c.ae) f({ id: 'nVent', t: 'Nombre de ventilateurs', opts: ['1', '2', '3', '4', '5', '6', '8', '10', '12'] });
+  g('Réfrigérant');
+  const fl = fluide();
+  f({ id: 'fluide', t: 'Réfrigérant', opts: CFG.refrigerants.map(x => [x.id, x.nom]),
+      info: fl ? `Classe ${fl.classe}${fl.lfl ? ` · LFL ${fl.lfl} kg/m³` : ''} · GWP ${fl.gwp}${c.sansRisque ? ' · sous le seuil suissetec : pas de checklist d\'emplacement' : ''}${fl.table ? '' : ' · pas de table pression-température : températures saisies directement'}` : '' });
+  for (let k = 1; k <= (+m.nC || 1); k++) f({ id: 'charge_' + k, t: `Charge du circuit ${k} (kg)`, n: 1 });
+  const vReq = c.chargeTot > R.vignetteKg;
+  f({ id: 'vignette', t: 'N° de vignette', req: vReq, note: vReq ? `obligatoire : charge totale ${r1(c.chargeTot)} kg > ${R.vignetteKg} kg` : `facultatif jusqu'à ${R.vignetteKg} kg` });
+  f({ id: 'chargeSurSite', t: 'Charge réalisée sur site', yn: 1 });
+  g('Emplacement');
+  f({ id: 'empl', t: 'Emplacement', opts: L.emplacements.map(e => [e.id, e.nom]) });
+  f({ id: 'accesCat', t: "Catégorie d'accès du lieu (SN EN 378-1)", opts: L.acces.map(e => [e.id, e.nom]) });
+  if (c.ext) {
+    f({ id: 'contrebas', t: 'Emplacement en contrebas (une fuite peut stagner)', yn: 1 });
+    f({ id: 'abri', t: 'Machine sous abri', yn: 1 });
+    if ((c.A2L || c.A3) && !c.sansRisque) f({ id: 'zoneR', t: 'Rayon de la zone de protection selon le fabricant (m)', n: 1 });
+  }
+  if (c.local) {
+    f({ id: 'locL', t: 'Local : longueur (m)', n: 1 });
+    f({ id: 'locl', t: 'Local : largeur (m)', n: 1 });
+    f({ id: 'loch', t: 'Local : hauteur (m)', n: 1, info: c.volume ? `Volume : ${r1(c.volume)} m³` : '' });
+    f({ id: 'sousSol', t: 'Local au-dessous du niveau du sol', yn: 1 });
+  }
+  g('Équipements');
+  f({ id: 'soupapesPres', t: 'Soupapes de sécurité frigorifiques présentes', yn: 1 });
+  if (c.soupapes) f({ id: 'soupapes', t: 'Année des soupapes (gravée sur la soupape)', an: 1 });
+  f({ id: 'det', t: 'Détection de gaz installée', yn: 1 });
+  return F;
+}
+const INTERVENANTS = [['inst', 'Installateur'], ['mcr', 'Entreprise MCR'], ['elec', 'Électricien']];
+const kind = f => f.an ? 'an' : f.n ? 'num' : f.tel ? 'tel' : 'txt';
+function valide(k, v) {
+  if (k === 'num') return num(v) != null;
+  if (k === 'tel') return (String(v ?? '').match(/\d/g) || []).length >= 9;
+  if (k === 'an') { const a = +v; return /^\d{4}$/.test(String(v).trim()) && a >= 1980 && a <= new Date().getFullYear() + 1; }
+  return String(v ?? '').trim() !== '';
+}
+
+/* ---------- Sections visibles ---------- */
+function sections() {
+  const c = ctx(), out = [{ id: 'ident', titre: 'Identification de la machine', special: 'ident' }];
+  for (const s of CFG.sections) {
+    if (!test(s.si, c)) continue;
+    if (s.special === 'securite') {
+      const blocs = CFG.securite.filter(b => test(b.si, c)).map(b => ({ ...b, items: b.items.filter(i => test(i.si, c)) })).filter(b => b.items.length);
+      out.push({ ...s, blocs, items: blocs.flatMap(b => b.items.map(i => ({ ...i, g: b.titre }))) });
+    } else if (s.special === 'gen') { const items = GEN[s.gen](c); if (items.length) out.push({ ...s, items }); }
+    else if (s.special) out.push(s);
+    else { const items = s.items.filter(i => test(i.si, c)); if (items.length) out.push({ ...s, items }); }
+  }
+  out.push({ id: 'synthese', titre: 'Synthèse et signatures', special: 'synthese' });
+  return out;
+}
+
+/* ---------- Questions générées : circuits d'eau ---------- */
+const rv = id => S.cur?.rep?.[id]?.v;
+const GEN = {
+  hydraulique(c) {
+    const out = [];
+    for (const e of echangeurs(c)) {
+      const g = e.nom, p = e.id + '_', add = o => out.push({ g, ...o });
+      add({ id: p + 'fluide', type: 'choix', t: 'Fluide du circuit', options: L.fluidesEau });
+      const fl = rv(p + 'fluide');
+      if (fl && fl !== 'Eau') {
+        add({ id: p + 'conc', type: 'nombre', unite: '% vol.', t: 'Concentration' });
+        add({ id: p + 'prot', type: 'nombre', unite: '°C', t: 'Protection antigel mesurée (réfractomètre)' });
+      }
+      if (e.cond) add({ id: p + 'condMin', type: 'nombre', unite: '°C', t: 'Consigne minimum entrée condenseur' });
+      if (e.ev) add({ id: p + 'gel', type: 'nombre', unite: '°C', t: 'Consigne de sécurité antigel (évaporateur)' });
+      if (e.ev) add({ id: p + 'gelok', type: 'auto', auto: 'antigel', ech: e.id, t: 'Consigne antigel adaptée au fluide', p: 'm', ref: 'Règle CTA (eau + 2 K, mélange + 5 K)', reco: 'Corriger la consigne de sécurité antigel ou la concentration du fluide : risque de gel de l\'échangeur.' });
+      if (!c.mes) continue;
+      add({ id: p + 'pompe', type: 'choix', t: 'Pompe de circulation sur ce circuit', options: ['Oui', 'Non'] });
+      if (rv(p + 'pompe') === 'Oui') {
+        add({ id: p + 'pU', type: 'nombre', unite: 'V', t: 'Pompe : tension d\'alimentation mesurée' });
+        add({ id: p + 'pSig', type: 'choix', t: 'Pompe : signal de commande', options: L.signaux });
+        add({ id: p + 'pPil', type: 'choix', t: 'Pompe : pilotée par', options: L.pilotage });
+        add({ id: p + 'debit', type: 'nombre', unite: 'm³/h', t: 'Débit (mesuré par l\'installateur)' });
+      }
+      add({ id: p + 'v3v', type: 'choix', t: 'Vanne 3 voies sur ce circuit', options: ['Oui', 'Non'] });
+      if (rv(p + 'v3v') === 'Oui') {
+        add({ id: p + 'vU', type: 'nombre', unite: 'V', t: 'V3V : tension d\'alimentation mesurée' });
+        add({ id: p + 'vSig', type: 'choix', t: 'V3V : signal de commande', options: L.signaux });
+        add({ id: p + 'vPil', type: 'choix', t: 'V3V : pilotée par', options: L.pilotage });
+        add({ id: p + 'vCons', type: 'nombre', unite: '°C', t: 'V3V : consigne de régulation' });
+        if (c.ae && e.cond) {
+          add({ id: p + 'vDeg', type: 'choix', t: 'V3V : ouverture à 100 % en dégivrage gérée par', options: ['Machine', 'MCR'] });
+          add({ id: p + 'vDegTest', t: 'V3V : ouverture en dégivrage testée', p: 'm', bloq: true,
+            exig: 'Lancer un dégivrage forcé : la V3V doit s\'ouvrir à 100 % vers la machine pendant tout le dégivrage. Sinon, le condenseur risque de geler.',
+            ref: 'Notice fabricant', reco: 'Paramétrer et tester l\'ouverture à 100 % de la vanne 3 voies pendant le dégivrage (machine ou MCR).' });
+        }
+      }
+    }
+    return out;
+  }
+};
+
+/* ---------- Points évalués par l'outil (le technicien ne juge pas) ---------- */
+function interp(tab, x) {
+  if (x <= tab[0][0]) return tab[0][1];
+  for (let i = 1; i < tab.length; i++) if (x <= tab[i][0]) { const a = tab[i - 1], b = tab[i]; return a[1] + (x - a[0]) * (b[1] - a[1]) / (b[0] - a[0]); }
+  return null;
+}
+const AUTO = {
+  antigel(i) {
+    const p = i.ech + '_', fl = rv(p + 'fluide'), gel = num(rv(p + 'gel'));
+    if (!fl) return { manque: 'fluide du circuit' };
+    if (gel == null) return { manque: 'consigne antigel' };
+    if (fl === 'Eau') {
+      const min = R.antigel.margeEauK;
+      return { v: gel >= min ? 'C' : 'E', txt: `Eau : consigne ${r1(gel)} °C, minimum ${r1(min)} °C (0 °C + ${R.antigel.margeEauK} K)`, bloq: true };
+    }
+    const prot = num(rv(p + 'prot')), conc = num(rv(p + 'conc'));
+    if (prot == null) return { manque: 'protection mesurée' };
+    const min = prot + R.antigel.margeMelangeK;
+    let txt = `${fl} : protection ${r1(prot)} °C, consigne ${r1(gel)} °C, minimum ${r1(min)} °C (protection + ${R.antigel.margeMelangeK} K)`;
+    const tab = R.pointGel[fl];
+    if (tab && conc != null) { const th = interp(tab, conc); if (th != null && prot > th + R.antigel.ecartTheoriqueK) txt += `. Attention : à ${r1(conc)} %, la protection devrait être de ${r1(th)} °C ; la concentration réelle est probablement plus faible.`; }
+    return { v: gel >= min ? 'C' : 'E', txt, bloq: true };
+  },
+  chargeAdmissible() { return chargeAdmissible(); }
+};
+// Limite de charge par circuit, SN EN 378-1 annexe C (tableaux C.1 et C.2), cas des machines monobloc.
+function chargeAdmissible() {
+  const c = ctx(), f = fluide(), m = S.dossier.machine;
+  if (!f) return { manque: 'réfrigérant' };
+  if (!m.empl) return { manque: 'emplacement' };
+  if (!c.accesCat) return { manque: "catégorie d'accès" };
+  if (c.charges.some(x => x == null)) return { manque: 'charge par circuit' };
+  const cls = c.ext || c.sdm ? 'III' : c.enceinte ? 'IV' : 'I', acc = c.accesCat, V = c.volume;
+  if (cls === 'I' && V == null) return { manque: 'dimensions du local' };
+  const lim = [];
+  if (f.classe[0] === 'A') {
+    if (cls === 'I' && acc === 'a') { const lt = Math.max(f.atel || 0, f.limitePratique || 0); lim.push([lt * V, `toxicité : ${lt} kg/m³ × ${r1(V)} m³`]); }
+  } else if (cls !== 'III') return { v: 'E', txt: 'Réfrigérant toxique (classe B) hors plein air ou salle des machines : évaluation au cas par cas par CTA.', max: null };
+  const lfl = f.lfl;
+  if (c.A2L || c.B2L) {
+    if (cls === 'I') { lim.push([0.2 * lfl * V, `20 % × LFL × volume du local (${r1(V)} m³)`]); lim.push([26 * lfl * 1.5, 'plafond m2 × 1,5']); }
+    if (cls === 'IV') lim.push([130 * lfl * 1.5, 'enceinte ventilée : m3 × 1,5']);
+  }
+  if (c.A3) {
+    if (cls === 'I') {
+      lim.push([0.2 * lfl * V, `20 % × LFL × volume du local (${r1(V)} m³)`]);
+      lim.push(c.sousSol ? [1, 'local en sous-sol : 1 kg'] : [{ a: 1.5, b: 2.5, c: 10 }[acc], `accès ${acc} : plafond ${{ a: '1,5', b: '2,5', c: '10' }[acc]} kg`]);
+    }
+    if (cls === 'III' && acc !== 'c') lim.push([{ a: 5, b: 10 }[acc], `${c.ext ? 'plein air' : 'salle des machines'}, accès ${acc} : ${{ a: 5, b: 10 }[acc]} kg`]);
+    if (cls === 'IV') lim.push([130 * lfl, 'enceinte ventilée : m3 = 130 m³ × LFL']);
+  }
+  if (!lim.length) return { v: 'C', max: Infinity, txt: `Pas de limite de charge à cet emplacement pour le ${f.nom} (accès ${acc}). Circuit le plus chargé : ${r1(c.charge)} kg.` };
+  const det = lim.reduce((a, b) => b[0] < a[0] ? b : a);
+  return { v: c.charge <= det[0] ? 'C' : 'E', max: det[0], txt: `Charge max admise ici : ${r2(det[0])} kg par circuit (${det[1]}). Charge machine : ${r1(c.charge)} kg (circuit le plus chargé).` };
+}
+function repOf(i) {
+  if (i.type === 'auto') return AUTO[i.auto]?.(i) || { manque: 'calcul indisponible' };
+  return S.cur.rep[i.id] || {};
+}
+function fillExig(t) {
+  if (!t) return '';
+  const c = ctx();
+  return t.replace('{zone}', c.zoneR ? ` (zone de protection : ${r1(c.zoneR)} m)` : '')
+          .replace(/\{R\}/g, c.zoneR ? `${r1(c.zoneR)} m` : 'la zone du fabricant')
+          .replace('{Q}', `${Math.round(c.ventilUrgence)} m³/h`);
+}
+
+/* ---------- Saturation pression → température ---------- */
+function tSat(pRel, col) { // col 1 = bulle, 2 = rosée
+  const f = fluide(); if (!f?.table || pRel == null) return null;
+  const p = pRel + R.pressionAtmospherique, t = f.table;
+  if (p < t[0][col] || p > t[t.length - 1][col]) return null;
+  for (let i = 1; i < t.length; i++) if (p <= t[i][col]) {
+    const a = t[i - 1], b = t[i]; return a[0] + (p - a[col]) * (b[0] - a[0]) / (b[col] - a[col]);
+  }
+  return null;
+}
+
+/* ---------- Mesures (toutes obligatoires, pas d'option « non mesuré ») ---------- */
+function mesuresDef() {
+  const c = ctx(), m = S.dossier.machine, f = fluide(), nC = +m.nC || 1, nP = +m.nCpr || 1, out = [];
+  const add = (g, id, t, u) => out.push({ g, id, t, u });
+  add('Alimentation', 'U12', 'Tension L1-L2', 'V'); add('Alimentation', 'U23', 'Tension L2-L3', 'V'); add('Alimentation', 'U31', 'Tension L3-L1', 'V');
+  for (let k = 1; k <= nC; k++) {
+    const g = `Circuit ${k}`;
+    if (f?.table) {
+      add(g, `pBP${k}`, 'Pression d\'aspiration (manomètre)', 'bar');
+      add(g, `tAsp${k}`, 'Température conduite d\'aspiration', '°C');
+      add(g, `pHP${k}`, 'Pression de condensation (manomètre)', 'bar');
+    } else {
+      add(g, `tEv${k}`, "Température d'évaporation", '°C');
+      add(g, `tAsp${k}`, "Température conduite d'aspiration", '°C');
+      add(g, `tCo${k}`, 'Température de condensation', '°C');
+    }
+    add(g, `tLiq${k}`, 'Température du liquide', '°C');
+    add(g, `tGC${k}`, 'Température des gaz chauds', '°C');
+    if (c.mes) { add(g, `hpS${k}`, 'Déclenchement pressostat HP', 'bar'); add(g, `bpS${k}`, 'Déclenchement pressostat BP', 'bar'); }
+    for (let j = 1; j <= nP; j++) {
+      const gc = `Circuit ${k} · compresseur ${j}`, p = `${k}_${j}`;
+      add(gc, `I1_${p}`, 'Courant L1', 'A'); add(gc, `I2_${p}`, 'Courant L2', 'A'); add(gc, `I3_${p}`, 'Courant L3', 'A');
+      add(gc, `h_${p}`, 'Heures de marche', 'h'); add(gc, `n_${p}`, "Nombre d'enclenchements", '');
+      if (c.ent && !c.turbo) add(gc, `hv_${p}`, 'Heures depuis la dernière vidange d\'huile', 'h');
+    }
+  }
+  for (const e of echangeurs(c)) { add(e.nom, `${e.id}In`, 'Température entrée eau', '°C'); add(e.nom, `${e.id}Out`, 'Température sortie eau', '°C'); add(e.nom, `${e.id}P`, 'Pression circuit d\'eau', 'bar'); }
+  if (c.ae) {
+    add('Ventilateurs', 'airIn', 'Température air entrée', '°C'); add('Ventilateurs', 'airOut', 'Température air sortie', '°C');
+    for (let k = 1; k <= (+m.nVent || 1); k++) add('Ventilateurs', `iVent_${k}`, `Ventilateur ${k} : courant absorbé`, 'A');
+  }
+  return out;
+}
+const mv = id => num(S.cur.mes[id]?.v);
+function calculs() {
+  const m = S.dossier.machine, nC = +m.nC || 1, nP = +m.nCpr || 1, f = fluide(), res = {}, al = [];
+  for (let k = 1; k <= nC; k++) {
+    const tEv = f?.table ? tSat(mv(`pBP${k}`), 2) : mv(`tEv${k}`);
+    const tCo = f?.table ? tSat(mv(`pHP${k}`), 1) : mv(`tCo${k}`);
+    const sh = tEv != null && mv(`tAsp${k}`) != null ? mv(`tAsp${k}`) - tEv : null;
+    const sc = tCo != null && mv(`tLiq${k}`) != null ? tCo - mv(`tLiq${k}`) : null;
+    res[k] = { tEv, tCo, sh, sc };
+    if (sh != null && (sh < R.surchauffe.min || sh > R.surchauffe.max)) al.push(`Circuit ${k} : surchauffe ${r1(sh)} K, hors plage ${R.surchauffe.min} à ${R.surchauffe.max} K`);
+    if (sc != null && (sc < R.sousRefroidissement.min || sc > R.sousRefroidissement.max)) al.push(`Circuit ${k} : sous-refroidissement ${r1(sc)} K, hors plage ${R.sousRefroidissement.min} à ${R.sousRefroidissement.max} K`);
+    for (let j = 1; j <= nP; j++) {
+      const p = `${k}_${j}`, I = [mv(`I1_${p}`), mv(`I2_${p}`), mv(`I3_${p}`)];
+      if (I.every(v => v != null && v > 0)) {
+        const moy = (I[0] + I[1] + I[2]) / 3, ec = Math.max(...I.map(v => Math.abs(v - moy))) / moy * 100;
+        res[p] = { ec };
+        if (ec > R.desequilibrePhasesMaxPct) al.push(`Circuit ${k} · compresseur ${j} : déséquilibre de courant ${r1(ec)} % (max ${R.desequilibrePhasesMaxPct} %)`);
+      }
+      const h = mv(`h_${p}`), n = mv(`n_${p}`);
+      if (h > 0 && n != null) { const r = n / h; res[p] = { ...res[p], enc: r }; if (r > R.enclenchementsMaxParHeure) al.push(`Circuit ${k} · compresseur ${j} : ${r1(r)} enclenchements par heure (max ${R.enclenchementsMaxParHeure})`); }
+      const cle = `${m.cprMarque} ${m.cprType}`, lim = R.vidangeHeures[cle], hv = mv(`hv_${p}`);
+      if (lim && hv != null && hv >= lim) al.push(`Circuit ${k} · compresseur ${j} : vidange d'huile due (${hv} h, intervalle ${lim} h pour ${cle})`);
+    }
+  }
+  const U = [mv('U12'), mv('U23'), mv('U31')];
+  if (U.every(v => v > 0)) { const moy = (U[0] + U[1] + U[2]) / 3, ec = Math.max(...U.map(v => Math.abs(v - moy))) / moy * 100; res.U = ec; if (ec > R.desequilibreTensionMaxPct) al.push(`Déséquilibre de tension ${r1(ec)} % (max ${R.desequilibreTensionMaxPct} %)`); }
+  const z = num(S.cur.rep.dg_zero?.v);
+  if (ctx().detCTA && z != null && (z < R.zeroSmart3G.min || z > R.zeroSmart3G.max)) al.push(`Détecteur : point zéro ${z} hors plage ${R.zeroSmart3G.min} à ${R.zeroSmart3G.max}`);
+  if (ctx().detCTA) for (const id of ['dg_alarme1', 'dg_alarme2']) { const v = num(S.cur.rep[id]?.v); if (v != null && v > R.detecteurMaxPctLFL) al.push(`Détecteur : seuil ${v} % LFL au-dessus du maximum de ${R.detecteurMaxPctLFL} % LFL (SN EN 378-3 § 9.3.1)`); }
+  return { res, al };
+}
+
+/* ---------- Complétude ---------- */
+function itemManque(i) {
+  const r = repOf(i), t = i.type || 'check', out = [];
+  if (t === 'auto') { if (r.manque) out.push(`${i.t} (à saisir : ${r.manque})`); return out; }
+  if (t === 'photo') { if (!r.photos?.length) out.push(i.t); return out; }
+  if (r.v == null || r.v === '') { out.push(i.t); return out; }
+  if (t === 'nombre' && num(r.v) == null) out.push(i.t + ' (nombre)');
+  if (t === 'choix' && r.v === 'Autre' && !r.autre?.trim()) out.push(i.t + ' (préciser)');
+  if (r.v === 'E' && (r.bloq || r.danger || i.bloq) && !r.com?.trim()) out.push(i.t + ' (constat)');
+  if (i.photo && r.v !== 'SO' && !r.photos?.length) out.push(i.t + ' (photo)');
+  return out;
+}
+function manquants(s) {
+  const c = S.cur, m = S.dossier.machine, miss = [];
+  if (s.special === 'ident') {
+    for (const f of machineFields(m)) if (!f.g && f.req !== false && !valide(kind(f), m[f.id])) miss.push(f.t);
+    if (!c.technicien) miss.push('Technicien');
+    if (!c.identOk) miss.push('Données vérifiées sur place');
+  } else if (s.special === 'mesures') {
+    for (const d of mesuresDef()) if (mv(d.id) == null) miss.push(d.t);
+  } else if (s.special === 'synthese') {
+    if (c.type === 'MES' && !c.synth.instructions?.trim()) miss.push('Instructions transmises à');
+    if (!c.synth.nomClient?.trim()) miss.push('Nom du signataire client');
+    if (!c.synth.sigTech) miss.push('Signature technicien');
+    if (!c.synth.sigClient) miss.push('Signature client');
+    if (!c.synth.connaissance) miss.push('Prise de connaissance');
+  } else for (const i of s.items) miss.push(...itemManque(i));
+  return miss;
+}
+
+/* ---------- Synthèse ---------- */
+function synthese() {
+  const all = sections(), ecarts = [];
+  for (const s of all) for (const i of s.items || []) { const r = repOf(i); if (r.v === 'E') ecarts.push({ i, r, s, bloq: !!(r.bloq || i.bloq || (r.danger)) }); }
+  const { al } = calculs();
+  const bloq = ecarts.filter(e => e.bloq);
+  const mes = S.cur.type === 'MES';
+  let verdict, cls;
+  if (bloq.length) { verdict = mes ? 'Mise en service suspendue' : 'Machine à l\'arrêt : intervention requise'; cls = 'bad'; }
+  else if (ecarts.length || al.length) { verdict = mes ? 'Mise en service réalisée, avec recommandations' : 'Machine en service, points à traiter'; cls = 'w'; }
+  else { verdict = mes ? 'Mise en service réalisée sans remarque' : 'Machine en ordre'; cls = 'ok'; }
+  return { ecarts, al, bloq, verdict, cls, ech: echeances() };
+}
+function echeances() {
+  const c = ctx(), m = S.dossier.machine, d = S.cur.date, out = [];
+  const e = R.etancheite.find(x => c.chargeTot >= x.minKg);
+  if (e) out.push(['Contrôle d\'étanchéité', fmtDate(addMonths(d, e.mois)), `EN 378-4 annexe D.5.2 (${r1(c.chargeTot)} kg)`]);
+  out.push(['Prochain entretien', fmtDate(addMonths(d, e ? Math.min(e.mois, 12) : 12)), 'EN 378-4 § 5.1']);
+  const a = num(m.soupapes);
+  if (c.soupapes && a) out.push(['Remplacement des soupapes de sécurité', String(a + R.soupapesAns), 'CFST 6516']);
+  if (c.detCTA) {
+    out.push(['Détecteur de gaz : contrôle fonctionnel', fmtDate(addMonths(d, R.detecteur.fonctionnelMois)), 'T 023 / DGUV 213-057']);
+    out.push(['Détecteur de gaz : contrôle système', fmtDate(addMonths(d, R.detecteur.systemeMois)), 'T 023 / DGUV 213-057']);
+    out.push(['Détecteur de gaz : inspection visuelle (exploitant)', 'chaque mois', 'T 023 / DGUV 213-057']);
+  }
+  return out;
+}
+function schemaDonnees() {
+  const c = ctx(), m = S.dossier.machine, ca = chargeAdmissible();
+  return { zoneR: c.zoneR, L: num(m.locL), l: num(m.locl), h: num(m.loch), vol: c.volume, max: ca.max, q: c.ventilUrgence };
+}
+
+/* ---------- Rendu : accueil ---------- */
+function vHome() {
+  const d = S.dossier, m = d?.machine;
+  let h = `<h1>Protocoles de mise en service et d'entretien</h1><p class="lead">Questionnaire guidé, checklist de sécurité selon le réfrigérant, protocole PDF. Fonctionne hors ligne.</p>`;
+  if (S.cur) h += `<button class="btn main" data-a="reprendre"><b>Reprendre l'intervention en cours</b><small>${esc(S.cur.type === 'MES' ? 'Mise en service' : 'Entretien')} · ${esc(m?.ass)} · ${esc(m?.client)}</small></button>`;
+  if (d) {
+    h += `<div class="card"><b>Dossier ouvert : n° ASS ${esc(m.ass || '–')}</b><div class="muted">${esc(m.client || '')} · ${esc(m.marque || '')} ${esc(m.modele || '')} · ${esc(fluide()?.nom || '')}</div>`;
+    if (d.interventions.length) h += `<div class="small" style="margin-top:8px">${d.interventions.map((x, k) => `${fmtDate(x.date)} · ${x.type === 'MES' ? 'Mise en service' : 'Entretien'} · ${esc(x.verdict)} <button class="lnk" data-a="voir" data-k="${k}">voir</button>`).join('<br>')}</div>`;
+    h += `</div>`;
+    if (!S.cur) h += `<button class="btn main" data-a="nouvelle"><b>Démarrer une intervention</b><small>Mise en service ou entretien sur cette machine</small></button>`;
+    h += `<button class="btn" data-a="editMachine"><b>Compléter le dossier machine</b><small>Préparation au bureau (chef de projet)</small></button>
+          <button class="btn" data-a="exporter"><b>Enregistrer le dossier</b><small>Fichier à déposer dans SharePoint</small></button>`;
+  }
+  h += `<h2>Autre dossier</h2>
+    <button class="btn" data-a="ouvrir"><b>Ouvrir un dossier machine</b><small>Fichier .json depuis SharePoint / OneDrive</small></button>
+    <button class="btn" data-a="creer"><b>Préparer un nouveau dossier</b><small>Client, machine, réfrigérant, emplacement</small></button>
+    <button class="btn" data-a="exemple"><b>Charger un exemple</b><small>PAC air-eau R290, pour essayer l'outil</small></button>`;
+  app.innerHTML = h;
+}
+
+/* ---------- Rendu : dossier machine ---------- */
+function champsMachine(m) {
+  let h = '';
+  for (const f of machineFields(m)) {
+    if (f.g) { h += `<h3>${f.g}</h3>`; continue; }
+    const v = m[f.id] ?? '', id = 'm_' + f.id, req = f.req === false ? 'opt' : kind(f);
+    h += `<label class="f" for="${id}">${esc(f.t)}${f.note ? ` <small>(${esc(f.note)})</small>` : ''}</label>`;
+    if (f.opts || f.yn) {
+      const o = f.yn ? ['Oui', 'Non'] : f.opts;
+      h += `<select id="${id}" data-m="${f.id}" data-req="${req}"><option value="">Choisir…</option>${o.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(k)}"${String(v) === String(k) ? ' selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`;
+    } else h += `<input id="${id}" data-m="${f.id}" data-req="${req}" value="${esc(v)}" ${f.n || f.an ? 'inputmode="decimal"' : ''} ${f.list ? 'list="dl_marques"' : ''}>`;
+    if (f.info) h += `<div class="calc">${esc(f.info)}</div>`;
+  }
+  h += `<datalist id="dl_marques">${['CTA', 'SECON'].map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
+  return h;
+}
+function vMachine() {
+  app.innerHTML = `<h1>Dossier machine</h1><p class="lead">À préparer au bureau avec tout ce qui est connu. Le technicien confirmera sur place.</p>${champsMachine(S.dossier.machine)}
+  <div class="nav"><button data-a="home">Retour</button><button class="go" data-a="exporter">Enregistrer le dossier</button></div>`;
+}
+
+/* ---------- Rendu : démarrage ---------- */
+function vStart() {
+  const t = L.techniciens;
+  app.innerHTML = `<h1>Nouvelle intervention</h1>
+  <label class="f">Type d'intervention</label>
+  <div class="seg" id="typeSeg"><button class="x" data-t="MES">Mise en service</button><button class="x" data-t="ENT">Entretien</button></div>
+  <label class="f" for="s_tech">Technicien</label>${t.length ? `<select id="s_tech"><option value="">Choisir…</option>${t.map(x => `<option>${esc(x)}</option>`).join('')}</select>` : `<input id="s_tech" autocomplete="name">`}
+  <label class="f" for="s_date">Date</label><input type="date" id="s_date" value="${today()}">
+  <div class="nav"><button data-a="home">Annuler</button><button class="go" data-a="go">Commencer</button></div>`;
+  let typ = null;
+  app.querySelectorAll('#typeSeg button').forEach(b => b.onclick = () => { typ = b.dataset.t; app.querySelectorAll('#typeSeg button').forEach(x => x.classList.toggle('on', x === b)); });
+  app.querySelector('[data-a=go]').onclick = () => {
+    const tech = $('#s_tech').value.trim();
+    if (!typ || !tech) return toast('Choisis le type d\'intervention et le technicien.');
+    S.cur = { id: Date.now().toString(36), type: typ, date: $('#s_date').value || today(), technicien: tech, identOk: false, rep: {}, mes: {}, synth: {}, rem: {} };
+    S.view = 'sommaire'; save(); render();
+  };
+}
+
+/* ---------- Rendu : sommaire ---------- */
+function vSommaire() {
+  const all = sections();
+  const tot = all.reduce((n, s) => n + manquants(s).length, 0);
+  app.innerHTML = `<h1>${S.cur.type === 'MES' ? 'Mise en service' : 'Entretien'}</h1>
+  <p class="lead">N° ASS ${esc(S.dossier.machine.ass)} · ${esc(S.dossier.machine.client)} · ${fmtDate(S.cur.date)} · ${esc(S.cur.technicien)}</p>
+  <ol class="steps">${all.map(s => { const n = manquants(s).length; return `<li><button data-sec="${s.id}"><span>${esc(s.titre)}</span><span class="pill ${n ? 'todo' : 'ok'}">${n ? n + ' à remplir' : 'complet'}</span></button></li>`; }).join('')}</ol>
+  <button class="btn ${tot ? '' : 'main'}" data-a="protocole"><b>Voir le protocole</b><small>${tot ? `${tot} champ(s) à remplir avant de pouvoir le générer` : 'Prêt à générer'}</small></button>`;
+}
+
+/* ---------- Rendu : un point ---------- */
+let ITEMS = {};
+function photosHtml(i, r, oblig) {
+  const ph = r.photos || [];
+  return `<div class="phs">${ph.map((p, k) => `<span class="phw"><img class="photo" src="${p}" alt="Photo : ${esc(i.t)}"><button class="phx" data-delphoto="${i.id}" data-k="${k}" aria-label="Supprimer la photo">×</button></span>`).join('')}
+    <label class="phbtn${oblig && !ph.length ? ' ko' : ''}">📷 ${ph.length ? 'Autre photo' : oblig ? 'Photo (obligatoire)' : 'Photo'}<input type="file" accept="image/*" capture="environment" data-photo="${i.id}" hidden></label>
+    <label class="phbtn">🖼️ Galerie (plusieurs)<input type="file" accept="image/*" multiple data-photo="${i.id}" hidden></label></div>`;
+}
+function itemHtml(i, secu) {
+  ITEMS[i.id] = i;
+  const r = repOf(i), typ = i.type || 'check', prev = prevRep(i.id), miss = itemManque(i).length;
+  const etat = typ === 'auto' ? (r.v || 'miss') : miss ? 'miss' : (typ === 'check' && r.v) ? r.v : 'done';
+  let h = `<div class="item ${etat}" id="it_${i.id}"><div class="q">${esc(i.t)}${i.unite ? ` <span class="muted">(${esc(i.unite)})</span>` : ''}</div>`;
+  if (i.exig) h += `<div class="exig">${esc(fillExig(i.exig))}</div>`;
+  if (i.ref) h += `<div class="ref">${esc(i.ref)}</div>`;
+  if (prev) h += `<div class="prev">Dernière visite : ${esc(prev)}</div>`;
+  if (typ === 'check') {
+    h += `<div class="seg">${[['C', 'Conforme'], ['E', 'Non conforme'], ...(i.so ? [['SO', 'Sans objet']] : [])].map(([k, l]) => `<button class="${k}${r.v === k ? ' on' : ''}" data-i="${i.id}" data-v="${k}">${l}</button>`).join('')}</div>`;
+    if (r.v === 'E') {
+      const resp = r.resp || (i.p === 'm' ? 'cta' : 'inst');
+      h += `<div class="ecart"><div class="small muted">Recommandation imprimée :</div><div class="reco">${esc(i.reco || i.t)}</div>
+      <label class="f" for="rs_${i.id}">Responsable</label><select id="rs_${i.id}" data-i="${i.id}" data-k="resp">${L.responsables.map(([k]) => `<option value="${k}"${k === resp ? ' selected' : ''}>${esc(respNom(k))}</option>`).join('')}</select>`;
+      if (i.bloq) h += `<div class="alert">Point bloquant pour la machine : la mise en service est suspendue tant qu'il n'est pas corrigé.</div>`;
+      else if (i.p === 'm') h += `<label class="chk"><input type="checkbox" data-i="${i.id}" data-k="bloq"${r.bloq ? ' checked' : ''}> Bloquant : risque de dommage pour la machine</label>`;
+      if (secu || i.danger) h += `<label class="chk"><input type="checkbox" data-i="${i.id}" data-k="danger"${r.danger ? ' checked' : ''}> Danger immédiat pour les personnes</label>`;
+      const ob = r.bloq || r.danger || i.bloq;
+      h += `<label class="f" for="cm_${i.id}">Constat ${ob ? '(obligatoire)' : '(facultatif)'}</label><textarea id="cm_${i.id}" data-i="${i.id}" data-k="com" ${ob ? 'data-req="txt"' : ''}>${esc(r.com)}</textarea>`;
+      h += `</div>`;
+    }
+    if (i.photo || r.v === 'E') h += photosHtml(i, r, i.photo && r.v !== 'SO');
+  } else if (typ === 'choix') {
+    h += `<div class="seg">${i.options.map(o => `<button class="x${r.v === o ? ' on' : ''}" data-i="${i.id}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+    if (r.v === 'Autre') h += `<input class="mt" data-i="${i.id}" data-k="autre" data-req="txt" placeholder="Préciser" value="${esc(r.autre)}">`;
+  } else if (typ === 'photo') {
+    h += photosHtml(i, r, true);
+  } else if (typ === 'auto') {
+    h += r.manque ? `<div class="calc">Évalué automatiquement dès que ces données sont saisies : ${esc(r.manque)}.</div>`
+      : `<div class="autoRes ${r.v}"><b>${LIB[r.v]}</b> · évalué automatiquement<br>${esc(r.txt)}</div>`;
+  } else {
+    h += `<input class="mt" id="in_${i.id}" data-i="${i.id}" data-k="v" data-req="${typ === 'nombre' ? 'num' : 'txt'}" value="${esc(r.v)}" ${typ === 'nombre' ? 'inputmode="decimal" placeholder="' + esc(i.unite || 'valeur') + '"' : ''}>`;
+  }
+  return h + '</div>';
+}
+function respNom(k) {
+  const m = S.dossier.machine, def = L.responsables.find(x => x[0] === k);
+  if (!def) return k || '';
+  const nom = k === 'client' ? m.client : k === 'cta' ? '' : m['int_' + k];
+  return nom ? `${def[1]} : ${nom}` : def[1];
+}
+const respDe = (e) => respNom(e.r.resp || (e.i.p === 'm' ? 'cta' : 'inst'));
+function prevInt() { const l = S.dossier.interventions; return l.length ? l[l.length - 1] : null; }
+function prevRep(id) { const p = prevInt(); const r = p?.rep?.[id]; if (!r || r.v == null) return ''; return LIB[r.v] ? LIB[r.v].toLowerCase() : r.v + (r.autre ? ' : ' + r.autre : ''); }
+
+function itemsHtml(items, secu) {
+  let h = '', g = null;
+  for (const i of items) { if (i.g && i.g !== g) { g = i.g; h += `<h2>${esc(g)}</h2>`; } h += itemHtml(i, secu); }
+  return h;
+}
+function vSection() {
+  const all = sections(), idx = all.findIndex(s => s.id === S.sec), s = all[idx];
+  if (!s) { S.view = 'sommaire'; return render(); }
+  ITEMS = {};
+  let h = `<p class="small muted">Étape ${idx + 1} sur ${all.length}</p><h1>${esc(s.titre)}</h1>`;
+  if (s.special === 'ident') h += vIdent();
+  else if (s.special === 'mesures') h += vMesures();
+  else if (s.special === 'synthese') h += vSynthese();
+  else if (s.special === 'securite') {
+    const c = ctx();
+    h += `<p class="lead">Checklist ${esc(c.classe)} · ${esc(L.emplacements.find(e => e.id === S.dossier.machine.empl)?.nom || '')} · ${r1(c.charge)} kg (circuit le plus chargé). Établie automatiquement selon la SN EN 378 et suissetec.</p>`;
+    if (c.sansRisque) h += `<div class="alert">Charge sous le seuil suissetec (${c.A3 ? R.sansRisqueKg.A3 : R.sansRisqueKg.A2L} kg) : seules les exigences communes s'appliquent.</div>`;
+    h += window.SCHEMA(c, schemaDonnees());
+    h += itemsHtml(s.items, true);
+  } else h += itemsHtml(s.items, false);
+  if (s.special !== 'synthese') h += `<label class="f" for="rem_${s.id}">Remarques sur cette page <small>(facultatif, reprises dans le protocole)</small></label><textarea id="rem_${s.id}" data-rem="${s.id}">${esc(S.cur.rem?.[s.id])}</textarea>`;
+  const miss = manquants(s);
+  h += `<div class="nav"><button data-a="prev">${idx ? 'Précédent' : 'Sommaire'}</button><button class="go" data-a="next">${idx < all.length - 1 ? 'Suivant' : 'Voir le protocole'}${miss.length ? ` (${miss.length})` : ''}</button></div>`;
+  app.innerHTML = h;
+  if (s.special === 'synthese') initSig();
+}
+function vIdent() {
+  const c = S.cur;
+  return `<p class="lead">Données préparées au bureau : vérifie-les sur la machine et corrige si besoin. Le réfrigérant détermine automatiquement la classe et la checklist de sécurité. Rouge = à remplir, vert = complet.</p>
+  ${champsMachine(S.dossier.machine)}
+  <label class="chk" style="margin-top:18px"><input type="checkbox" id="identOk" ${c.identOk ? 'checked' : ''}> Données vérifiées sur place (plaque signalétique)</label>`;
+}
+function vMesures() {
+  const defs = mesuresDef(), { res, al } = calculs(), p = prevInt();
+  let h = `<p class="lead">Toutes les valeurs sont à mesurer. Pressions au manomètre en bar relatif : les températures de saturation, la surchauffe et le sous-refroidissement sont calculés${fluide()?.table ? ` pour le ${esc(fluide().nom)}` : ''}.</p>`;
+  let g = null;
+  for (const d of defs) {
+    if (d.g !== g) { g = d.g; h += `<h2>${esc(g)}</h2>`; }
+    const x = S.cur.mes[d.id] || {}, pv = p?.mes?.[d.id];
+    h += `<div class="item ${num(x.v) != null ? 'done' : 'miss'}" id="it_ms_${d.id}"><label class="q" for="ms_${d.id}">${esc(d.t)}${d.u ? ` (${esc(d.u)})` : ''}</label>
+    ${pv?.v ? `<div class="prev">Dernière visite : ${esc(pv.v)} ${esc(d.u)}</div>` : ''}
+    <input class="mt" id="ms_${d.id}" data-ms="${d.id}" data-req="num" inputmode="decimal" value="${esc(x.v)}">`;
+    const k = (d.id.match(/^(?:pBP|pHP|tAsp|tLiq|tEv|tCo)(\d)$/) || [])[1];
+    if (k && res[k]) {
+      const q = res[k];
+      if (d.id.startsWith('pBP') && q.tEv != null) h += `<div class="calc">Température d'évaporation (rosée) : ${r1(q.tEv)} °C</div>`;
+      if (d.id.startsWith('pHP') && q.tCo != null) h += `<div class="calc">Température de condensation (bulle) : ${r1(q.tCo)} °C</div>`;
+      if (d.id.startsWith('tAsp') && q.sh != null) h += `<div class="calc${q.sh < R.surchauffe.min || q.sh > R.surchauffe.max ? ' al' : ''}">Surchauffe : ${r1(q.sh)} K (cible ${R.surchauffe.min} à ${R.surchauffe.max} K)</div>`;
+      if (d.id.startsWith('tLiq') && q.sc != null) h += `<div class="calc${q.sc < R.sousRefroidissement.min || q.sc > R.sousRefroidissement.max ? ' al' : ''}">Sous-refroidissement : ${r1(q.sc)} K (cible ${R.sousRefroidissement.min} à ${R.sousRefroidissement.max} K)</div>`;
+    }
+    const cp = (d.id.match(/^I3_(\d_\d)$/) || [])[1];
+    if (cp && res[cp]?.ec != null) h += `<div class="calc${res[cp].ec > R.desequilibrePhasesMaxPct ? ' al' : ''}">Déséquilibre de courant : ${r1(res[cp].ec)} %</div>`;
+    if (d.id === 'U31' && res.U != null) h += `<div class="calc${res.U > R.desequilibreTensionMaxPct ? ' al' : ''}">Déséquilibre de tension : ${r1(res.U)} %</div>`;
+    h += `</div>`;
+  }
+  if (al.length) h += `<h2>Alertes</h2>` + al.map(a => `<div class="alert">${esc(a)}</div>`).join('');
+  return h;
+}
+function vSynthese() {
+  const y = synthese(), c = S.cur, sy = c.synth;
+  let h = `<div class="verdict ${y.cls}">${esc(y.verdict)}</div>`;
+  if (y.ecarts.length) h += `<h2>Points non conformes (${y.ecarts.length})</h2>` + y.ecarts.map(e => `<div class="alert"><b>${esc(e.i.t)}</b><br>${esc(e.i.reco || '')}${e.r.txt ? `<br><span class="small">${esc(e.r.txt)}</span>` : ''}<br><span class="small muted">${esc(respDe(e))} · ${esc(e.i.ref || '')}${e.bloq ? ' · bloquant machine' : ''}${e.r.danger ? ' · danger personnes' : ''}</span></div>`).join('');
+  if (y.al.length) h += `<h2>Mesures hors tolérance</h2>` + y.al.map(a => `<div class="alert">${esc(a)}</div>`).join('');
+  h += `<h2>Prochaines échéances</h2><div class="card">${y.ech.map(e => `<div><b>${esc(e[0])}</b> : ${esc(e[1])} <span class="small muted">(${esc(e[2])})</span></div>`).join('')}</div>`;
+  h += `<h2>Remise et signatures</h2>`;
+  if (c.type === 'MES') h += `<label class="f" for="sy_instr">Instructions de fonctionnement transmises à</label><input id="sy_instr" data-sy="instructions" data-req="txt" value="${esc(sy.instructions)}">`;
+  h += `<label class="f" for="sy_nom">Nom du signataire client / installateur</label><input id="sy_nom" data-sy="nomClient" data-req="txt" value="${esc(sy.nomClient)}">
+  <label class="f" for="sy_rem">Remarque générale <small>(facultatif)</small></label><textarea id="sy_rem" data-sy="remarque">${esc(sy.remarque)}</textarea>
+  <div class="card small">${esc(R.textes.perimetre)}</div>
+  <label class="chk"><input type="checkbox" data-sy="connaissance"${sy.connaissance ? ' checked' : ''}> ${esc(R.textes.priseConnaissance)}</label>
+  <label class="f">Signature technicien</label><canvas class="sig" data-sig="sigTech"></canvas><button class="noprint" data-clear="sigTech" style="margin-top:4px">Effacer</button>
+  <label class="f">Signature client</label><canvas class="sig" data-sig="sigClient"></canvas><button class="noprint" data-clear="sigClient" style="margin-top:4px">Effacer</button>`;
+  return h;
+}
+function initSig() {
+  app.querySelectorAll('canvas.sig').forEach(cv => {
+    const k = cv.dataset.sig, ctx2 = cv.getContext('2d'), w = cv.clientWidth, ht = cv.clientHeight;
+    cv.width = w * 2; cv.height = ht * 2; ctx2.scale(2, 2); ctx2.lineWidth = 2.2; ctx2.lineCap = 'round'; ctx2.strokeStyle = '#111';
+    if (S.cur.synth[k]) { const im = new Image(); im.onload = () => ctx2.drawImage(im, 0, 0, w, ht); im.src = S.cur.synth[k]; }
+    let on = false;
+    const pt = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    cv.onpointerdown = e => { on = true; cv.setPointerCapture(e.pointerId); ctx2.beginPath(); ctx2.moveTo(...pt(e)); };
+    cv.onpointermove = e => { if (!on) return; ctx2.lineTo(...pt(e)); ctx2.stroke(); };
+    cv.onpointerup = () => { if (!on) return; on = false; S.cur.synth[k] = cv.toDataURL('image/png'); save(); refreshNav(); };
+  });
+}
+
+/* ---------- Protocole (aperçu imprimable) ---------- */
+function valeurTxt(i, r) {
+  const t = i.type || 'check';
+  if (t === 'auto') return r.v ? `${LIB[r.v]} : ${esc(r.txt)}` : '–';
+  if (t === 'photo') return `${(r.photos || []).length} photo(s)`;
+  if (t === 'check') return LIB[r.v] || '';
+  return esc(r.v ?? '') + (r.v === 'Autre' && r.autre ? ' : ' + esc(r.autre) : '') + (i.unite && r.v !== '' && r.v != null ? ' ' + esc(i.unite) : '');
+}
+function protocoleHtml(cur) {
+  const keep = S.cur; S.cur = cur;
+  const m = S.dossier.machine, f = fluide(), y = synthese(), c = ctx(), all = sections(), { res } = calculs();
+  const mes = cur.type === 'MES';
+  const charges = c.charges.map((x, k) => `C${k + 1} : ${r1(x)} kg`).join(' · ');
+  let h = `<div class="doc"><div class="hd"><img class="logo" src="assets/logo.jpg" alt="CTA"><div style="flex:1"><h1>Protocole ${mes ? 'de mise en service' : "d'entretien"}</h1><div>${esc(R.textes.entete)}</div></div><div style="text-align:right">N° ASS <b>${esc(m.ass)}</b><br>${fmtDate(cur.date)}<br>${esc(cur.technicien)}</div></div>
+  <table><tr><th>Client</th><td>${esc(m.client)}</td><th>Adresse</th><td>${esc(m.adresse)}<br>${esc(m.objet)}</td></tr>
+  <tr><th>Machine</th><td>${esc(m.marque)} ${esc(m.modele)} · ${esc(m.fonction)} · ${esc(m.type)}<br>Compresseur : ${esc(m.cprMarque === 'Autre' ? m.cprMarqueAutre : m.cprMarque)} ${esc(m.cprType === 'Autre' ? m.cprTypeAutre : m.cprType)}</td><th>N° de série</th><td>${esc(m.serie)}</td></tr>
+  <tr><th>Réfrigérant</th><td>${esc(f?.nom)} (classe ${esc(f?.classe)}) · ${charges}${m.vignette ? ` · vignette ${esc(m.vignette)}` : ''}</td><th>Emplacement</th><td>${esc(L.emplacements.find(e => e.id === m.empl)?.nom)} · accès ${esc(m.accesCat)}</td></tr>
+  <tr><th>Contact sur site</th><td>${esc(m.contactNom)} · ${esc(m.contactTel)}</td><th>Accès</th><td>${esc(m.acces)}</td></tr>
+  <tr><th>Intervenants</th><td colspan="3">${INTERVENANTS.map(([k, n]) => `${n} : ${esc(m['int_' + k])}${m['int_' + k + 'C'] ? ` (${esc(m['int_' + k + 'C'])})` : ''}`).join(' · ')}</td></tr></table>
+  <div class="vd">${esc(y.verdict)}</div>`;
+  if (y.ecarts.length) h += `<h2>Points non conformes et recommandations</h2><table><tr><th>Constat</th><th>Recommandation</th><th>Responsable</th><th>Référence</th></tr>${y.ecarts.map(e => `<tr><td>${esc(e.i.t)}${e.r.txt ? `<br><i>${esc(e.r.txt)}</i>` : ''}${e.r.com ? `<br><i>${esc(e.r.com)}</i>` : ''}${e.bloq ? '<br><b>Bloquant : risque pour la machine</b>' : ''}${e.r.danger ? '<br><b>Danger immédiat pour les personnes</b>' : ''}</td><td>${esc(e.i.reco || '')}</td><td>${esc(respDe(e))}</td><td>${esc(e.i.ref || '')}</td></tr>`).join('')}</table>`;
+  if (y.al.length) h += `<h2>Mesures hors tolérance</h2><ul>${y.al.map(a => `<li>${esc(a)}</li>`).join('')}</ul>`;
+  h += `<h2>Prochaines échéances</h2><table>${y.ech.map(e => `<tr><td>${esc(e[0])}</td><td>${esc(e[1])}</td><td>${esc(e[2])}</td></tr>`).join('')}</table>`;
+  const rems = all.filter(s => cur.rem?.[s.id]?.trim());
+  if (rems.length || cur.synth.remarque) h += `<h2>Remarques du technicien</h2>${rems.map(s => `<p><b>${esc(s.titre)} :</b> ${esc(cur.rem[s.id])}</p>`).join('')}${cur.synth.remarque ? `<p><b>Générale :</b> ${esc(cur.synth.remarque)}</p>` : ''}`;
+  h += `<p class="small">${esc(R.textes.perimetre)}</p><p class="small">${cur.synth.connaissance ? '☑' : '☐'} ${esc(R.textes.priseConnaissance)}</p>
+  <table class="sig"><tr><th>Technicien CTA : ${esc(cur.technicien)}</th><th>Client / installateur : ${esc(cur.synth.nomClient)}${mes ? `<br><span style="font-weight:400">Instructions transmises à : ${esc(cur.synth.instructions)}</span>` : ''}</th></tr>
+  <tr><td>${cur.synth.sigTech ? `<img src="${cur.synth.sigTech}" alt="Signature technicien">` : ''}</td><td>${cur.synth.sigClient ? `<img src="${cur.synth.sigClient}" alt="Signature client">` : ''}</td></tr></table>`;
+  // Annexe A : mesures
+  h += `<div class="pb"></div><h2>Annexe A — Mesures</h2><table><tr><th>Mesure</th><th>Valeur</th></tr>`;
+  for (const d of mesuresDef()) { const x = cur.mes[d.id] || {}; h += `<tr><td>${esc(d.g)} · ${esc(d.t)}</td><td>${esc(x.v)} ${esc(d.u)}</td></tr>`; }
+  h += `</table><table><tr><th>Circuit</th><th>T évap.</th><th>T cond.</th><th>Surchauffe</th><th>Sous-refroid.</th></tr>`;
+  for (let k = 1; k <= (+m.nC || 1); k++) { const q = res[k] || {}; h += `<tr><td>${k}</td><td>${r1(q.tEv)} °C</td><td>${r1(q.tCo)} °C</td><td>${r1(q.sh)} K</td><td>${r1(q.sc)} K</td></tr>`; }
+  h += `</table>`;
+  // Annexe B : points contrôlés
+  h += `<h2>Annexe B — Points contrôlés</h2>`;
+  for (const s of all) {
+    if (!s.items?.length) continue;
+    h += `<h3>${esc(s.titre)}</h3>`;
+    if (s.special === 'securite') h += window.SCHEMA(c, schemaDonnees());
+    h += `<table>${s.items.map(i => { const r = repOf(i); return `<tr><td>${esc(i.g && s.special !== 'securite' ? i.g + ' · ' : '')}${esc(i.t)}${i.exig ? `<br><span class="small">${esc(fillExig(i.exig))}</span>` : ''}</td><td style="width:150px">${valeurTxt(i, r)}</td><td style="width:140px" class="small">${esc(i.ref || '')}</td></tr>`; }).join('')}</table>`;
+    if (cur.rem?.[s.id]?.trim()) h += `<p class="small"><b>Remarques :</b> ${esc(cur.rem[s.id])}</p>`;
+  }
+  // Annexe C : photos, avec la légende du point
+  const ph = [];
+  for (const s of all) for (const i of s.items || []) { const r = cur.rep[i.id]; for (const p of r?.photos || []) ph.push([i.t, p]); }
+  if (ph.length) h += `<div class="pb"></div><h2>Annexe C — Photos</h2><div class="phgrid">${ph.map(([t, p]) => `<figure><img class="ph" src="${p}" alt="${esc(t)}"><figcaption>${esc(t)}</figcaption></figure>`).join('')}</div>`;
+  h += `<p class="small">Protocole établi avec l'outil Protocoles terrain CTA · ${esc(R.textes.urgence)}</p></div>`;
+  S.cur = keep;
+  return h;
+}
+function vProtocole() {
+  const cur = S.voir != null ? S.dossier.interventions[S.voir] : S.cur;
+  const total = S.voir == null ? sections().reduce((n, s) => n + manquants(s).length, 0) : 0;
+  let h = `<div class="noprint"><h1>Protocole</h1>`;
+  if (total) h += `<div class="alert">Il reste ${total} champ(s) à remplir : le protocole ne peut pas encore être généré.</div><button class="btn" data-a="sommaire"><b>Retour au sommaire</b></button></div>`;
+  else {
+    h += `<button class="btn main" data-a="print"><b>Générer le PDF</b><small>Imprimer → Enregistrer en PDF ou partager</small></button>`;
+    if (S.voir == null) h += `<button class="btn" data-a="terminer"><b>Terminer l'intervention</b><small>Ajoute l'intervention au dossier machine, puis enregistre le dossier</small></button>`;
+    h += `<button class="btn" data-a="${S.voir == null ? 'sommaire' : 'home'}"><b>Retour</b></button></div>` + protocoleHtml(cur);
+  }
+  app.innerHTML = h;
+}
+
+/* ---------- Actions ---------- */
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 3200); }
+function nomFichier() { const m = S.dossier.machine; return `Dossier_ASS_${(m.ass || 'sans-numero').replace(/[^\w-]+/g, '_')}.json`; }
+function exporter() {
+  const txt = JSON.stringify(S.dossier, null, 1), name = nomFichier();
+  try {
+    const b = new Blob([txt], { type: 'application/json' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch (e) {}
+  dialog(`<h2>Enregistrer le dossier</h2><p>Le fichier <b>${esc(name)}</b> est téléchargé : dépose-le dans la bibliothèque SharePoint « Dossiers machines ». Si le téléchargement est bloqué, copie le contenu ci-dessous dans un fichier portant ce nom.</p><textarea readonly>${esc(txt)}</textarea><div class="nav"><button data-copy>Copier</button><button class="go" data-close>Fermer</button></div>`, txt);
+}
+function dialog(html, copyTxt) {
+  const d = $('#dlg'); $('#dlgBody').innerHTML = html;
+  d.querySelector('[data-close]')?.addEventListener('click', () => d.close());
+  d.querySelector('[data-copy]')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(copyTxt); toast('Copié'); } catch (e) { toast('Copie refusée : sélectionne le texte.'); } });
+  try { d.showModal(); } catch (e) { d.setAttribute('open', ''); }
+}
+function nouveauDossier() { return { format: 'cta-dossier-machine', version: 2, cree: today(), machine: { nC: '1', nCpr: '1' }, interventions: [] }; }
+function exemple() {
+  const d = nouveauDossier();
+  d.machine = { ass: '24-1187', client: 'Régie Exemple SA', adresse: 'Chemin de l\'Exemple 12, 1000 Lausanne', objet: 'Jardin, côté est du bâtiment', acces: 'Portail côté rue, code 1234',
+    marque: 'SECON', modele: 'PAC-A 45', serie: 'SN-0000-EX', fonction: 'PAC', type: 'Air-eau', cprMarque: 'Copeland', cprType: 'Scroll', nC: '1', nCpr: '2', nVent: '2',
+    fluide: 'R290', charge_1: '3.8', chargeSurSite: 'Non', empl: 'ext', accesCat: 'a', contrebas: 'Non', abri: 'Non', zoneR: '3',
+    soupapesPres: 'Oui', soupapes: '2025', det: 'Non' };
+  return d;
+}
+function terminer() {
+  const y = synthese();
+  S.dossier.interventions.push({ ...S.cur, verdict: y.verdict, termine: today() });
+  S.cur = null; S.voir = S.dossier.interventions.length - 1; S.view = 'protocole'; save(); render(); exporter();
+}
+// Nouveau rendu en gardant la position et le champ actif (Tab, « suivant » de l'iPhone)
+const cleFocus = el => el && el !== document.body && app.contains(el) ? (el.id ? '#' + CSS.escape(el.id) : ['data-i', 'data-v', 'data-k', 'data-m', 'data-ms', 'data-rem', 'data-sy', 'data-sec', 'data-a'].filter(a => el.hasAttribute(a)).map(a => `[${a}="${CSS.escape(el.getAttribute(a))}"]`).join('')) : null;
+const rerender = () => setTimeout(() => {
+  const y = scrollY, k = cleFocus(document.activeElement);
+  render(); scrollTo(0, y);
+  if (k) { const el = app.querySelector(k); if (el) el.focus({ preventScroll: true }); }
+}, 0);
+
+app.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const a = b.dataset.a;
+  if (b.dataset.sec) { S.sec = b.dataset.sec; S.view = 'section'; save(); render(); scrollTo(0, 0); return; }
+  if (b.dataset.delphoto) { const r = S.cur.rep[b.dataset.delphoto]; r.photos.splice(+b.dataset.k, 1); save(); return rerender(); }
+  if (b.dataset.i && b.dataset.v != null) {
+    const r = S.cur.rep[b.dataset.i] ||= {};
+    r.v = r.v === b.dataset.v ? null : b.dataset.v;
+    if (r.v !== 'E') { delete r.bloq; delete r.danger; }
+    save(); return rerender();
+  }
+  if (b.dataset.clear) { delete S.cur.synth[b.dataset.clear]; save(); render(); return; }
+  const go = v => { S.view = v; S.voir = null; save(); render(); scrollTo(0, 0); };
+  switch (a) {
+    case 'home': return go('home');
+    case 'reprendre': case 'sommaire': return go('sommaire');
+    case 'nouvelle': return go('start');
+    case 'editMachine': return go('machine');
+    case 'exporter': return exporter();
+    case 'ouvrir': return $('#fileIn').click();
+    case 'creer': if (S.cur && !confirmLoss()) return; S.dossier = nouveauDossier(); S.cur = null; return go('machine');
+    case 'exemple': if (S.cur && !confirmLoss()) return; S.dossier = exemple(); S.cur = null; return go('home');
+    case 'voir': S.voir = +b.dataset.k; S.view = 'protocole'; save(); return render();
+    case 'protocole': return go('protocole');
+    case 'print': try { window.print(); } catch (er) {} return toast('Si rien ne s\'ouvre, l\'impression est bloquée ici : elle fonctionne dans l\'application installée.');
+    case 'terminer': return terminer();
+    case 'prev': case 'next': {
+      const all = sections(), i = all.findIndex(s => s.id === S.sec), j = a === 'next' ? i + 1 : i - 1;
+      if (j < 0) return go('sommaire');
+      if (j >= all.length) return go('protocole');
+      S.sec = all[j].id; save(); render(); scrollTo(0, 0); return;
+    }
+  }
+});
+function confirmLoss() { toast('Une intervention est en cours : termine-la d\'abord ou utilise « Reprendre ».'); return false; }
+function refreshNav() { const all = sections(), s = all.find(x => x.id === S.sec), n = s ? manquants(s).length : 0, b = app.querySelector('.nav .go'); if (b && S.view === 'section') b.textContent = b.textContent.replace(/ \(\d+\)$/, '') + (n ? ` (${n})` : ''); }
+// Rouge = à remplir, vert = complet
+function couleur(el) { const k = el.dataset.req; if (!k || k === 'opt') return; const ok = valide(k, el.value); el.classList.toggle('ko', !ok); el.classList.toggle('okf', ok); }
+function couleurs() { app.querySelectorAll('[data-req]').forEach(couleur); }
+function majItem(id) {
+  const i = ITEMS[id], el = document.getElementById('it_' + id); if (!i || !el) return;
+  const t = i.type || 'check', r = repOf(i), miss = itemManque(i).length;
+  el.classList.remove('miss', 'done', 'C', 'E', 'SO');
+  el.classList.add(miss ? 'miss' : (t === 'check' && r.v) ? r.v : 'done');
+}
+
+app.addEventListener('input', e => {
+  const t = e.target, d = t.dataset;
+  couleur(t);
+  if (d.m) { S.dossier.machine[d.m] = t.value; save(); if (t.tagName === 'SELECT') rerender(); else refreshNav(); return; }
+  if (d.i && d.k) { const r = S.cur.rep[d.i] ||= {}; r[d.k] = t.type === 'checkbox' ? t.checked : t.value; save(); if (t.type === 'checkbox' || t.tagName === 'SELECT') rerender(); else { majItem(d.i); refreshNav(); } return; }
+  if (d.ms) { (S.cur.mes[d.ms] ||= {}).v = t.value.replace(',', '.'); save(); const el = document.getElementById('it_ms_' + d.ms); if (el) { const ok = num(t.value) != null; el.classList.toggle('miss', !ok); el.classList.toggle('done', ok); } refreshNav(); return; }
+  if (d.rem) { (S.cur.rem ||= {})[d.rem] = t.value; save(); return; }
+  if (d.sy) { S.cur.synth[d.sy] = t.type === 'checkbox' ? t.checked : t.value; save(); refreshNav(); return; }
+  if (t.id === 'identOk') { S.cur.identOk = t.checked; save(); refreshNav(); }
+});
+app.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  e.preventDefault();
+  const l = [...app.querySelectorAll('input:not([type=checkbox]):not([type=file]),select,textarea')], i = l.indexOf(e.target);
+  const k = cleFocus(l[i + 1]); e.target.blur(); if (k) setTimeout(() => app.querySelector(k)?.focus(), 30);
+});
+app.addEventListener('change', e => {
+  const t = e.target;
+  // Valeurs qui changent des calculs ou d'autres questions : nouveau rendu à la sortie du champ
+  if (t.dataset.ms || (t.dataset.m && t.tagName === 'INPUT') || (t.dataset.i && t.dataset.k === 'v')) return rerender();
+  if (!t.dataset.photo || !t.files.length) return;
+  const id = t.dataset.photo, files = [...t.files];
+  const une = f => new Promise(ok => { const fr = new FileReader(); fr.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, 1024 / Math.max(im.width, im.height)), cv = document.createElement('canvas'); cv.width = im.width * k; cv.height = im.height * k; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); ok(cv.toDataURL('image/jpeg', 0.6)); }; im.onerror = () => ok(null); im.src = fr.result; }; fr.readAsDataURL(f); });
+  Promise.all(files.map(une)).then(l => { const r = S.cur.rep[id] ||= {}; (r.photos ||= []).push(...l.filter(Boolean)); save(); rerender(); });
+});
+$('#fileIn').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(txt => {
+    try { const d = JSON.parse(txt); if (d.format !== 'cta-dossier-machine') throw 0; if (S.cur) return confirmLoss(); S.dossier = d; S.view = 'home'; save(); render(); toast('Dossier ouvert'); }
+    catch (er) { toast('Ce fichier n\'est pas un dossier machine CTA.'); }
+  });
+  e.target.value = '';
+});
+$('#homeBtn').onclick = () => { S.view = 'home'; S.voir = null; save(); render(); };
+
+function render() {
+  if (!S.dossier && S.view !== 'home') S.view = 'home';
+  if (!S.cur && ['sommaire', 'section'].includes(S.view)) S.view = 'home';
+  ({ home: vHome, machine: vMachine, start: vStart, sommaire: vSommaire, section: vSection, protocole: vProtocole }[S.view] || vHome)();
+  couleurs();
+}
+
+// Démarrage : état sauvegardé sur l'appareil (et dans l'aperçu Claude)
+const start = data => { if (data?.S) S = data.S; else load(); render(); window.claude?.hot?.snapshot?.(() => ({ S })); };
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+
+// Hors ligne : service worker (ignoré là où il n'est pas permis)
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}

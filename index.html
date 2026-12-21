@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protocoles terrain CTA</title>
+<meta name="claude:search" content="Application de terrain pour techniciens frigoristes : questionnaire guidé de mise en service ou d'entretien de groupes froids et pompes à chaleur, avec checklist de sécurité selon le réfrigérant et protocole imprimable. Interface mobile sobre, blanc et rouge CTA avec logo, avec étapes, boutons conforme ou non conforme, photos par point, schémas de zone de sécurité et calculs de surchauffe, d'antigel et de charge admissible. Formulaire d'intervention, rapport de service, check-list EN 378.">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#fff,#1e2023);--ink:light-dark(#111,#eceef0);--mute:light-dark(#5c6066,#9aa0a6);--line:light-dark(#d3d5d9,#33363b);--acc:#e20040;--ok:light-dark(#137a3a,#4cc27a);--warn:light-dark(#b34700,#ff8a4c);--bad:light-dark(#b3001b,#ff5c6c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+header.top{position:sticky;top:0;z-index:5;background:#fff;color:#111;display:flex;align-items:center;gap:12px;padding:8px 16px;border-bottom:3px solid var(--acc)}
+header.top img{height:34px;width:auto;display:block}
+header.top b{font-size:15px;letter-spacing:.01em}header.top .sp{flex:1}
+header.top .tag{background:var(--acc);color:#fff;font-weight:700;font-size:12px;padding:2px 8px;border-radius:4px}
+header.top button{background:none;border:1px solid #c9cbcf;color:#111;padding:6px 10px;border-radius:6px;font:inherit;font-size:14px;min-height:36px}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:30px;line-height:1.08;margin:8px 0 6px;font-weight:700}
+h2{font-size:21px;line-height:1.2;margin:22px 0 10px}
+h3{font-size:16px;margin:16px 0 6px}
+p.lead{color:var(--mute);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0}
+.btn{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:14px 16px;font:inherit;margin:8px 0;min-height:52px;cursor:pointer}
+.btn b{display:block}.btn small{color:var(--mute)}
+.btn.main{background:var(--acc);border-color:var(--acc);color:#fff}.btn.main small{color:#ffe3ea}
+.btn:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+label.f{display:block;margin:12px 0 4px;font-weight:600;font-size:15px}
+label.f small{font-weight:400;color:var(--mute)}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-height:44px}
+textarea{min-height:70px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+.item{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+.item.C,.item.done{border-left-color:var(--ok)}.item.E{border-left-color:var(--warn)}.item.SO{border-left-color:var(--mute)}.item.miss{border-left-color:var(--bad);background:light-dark(#fff5f6,#2a1a1d)}
+.item .q{font-weight:600}.item .ref{font-size:12px;color:var(--mute)}
+.exig{font-size:14px;margin:3px 0 2px;color:var(--ink);opacity:.85}
+input.ko,select.ko,textarea.ko{border:2px solid var(--bad);background:light-dark(#fff5f6,#2a1a1d)}
+input.okf,select.okf,textarea.okf{border:2px solid var(--ok)}
+.mt{margin-top:8px}
+.phs{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:10px}
+.phw{position:relative}.phw .photo{margin:0;width:96px;height:72px;object-fit:cover}
+.phx{position:absolute;top:-8px;right:-8px;width:28px;height:28px;border-radius:50%;border:0;background:#111;color:#fff;font-size:17px;line-height:1;cursor:pointer}
+.phbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 12px;border:1px dashed var(--line);border-radius:8px;cursor:pointer;font-weight:600;font-size:15px}
+.phbtn.ko{border:2px solid var(--bad);color:var(--bad)}
+.autoRes{margin-top:8px;padding:8px 10px;border-radius:8px;font-size:14px;background:var(--bg)}.autoRes.E{border-left:4px solid var(--bad)}.autoRes.C{border-left:4px solid var(--ok)}
+.schemaFig{margin:12px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+.schema{width:100%;max-width:520px;height:auto;display:block;margin:0 auto;border-radius:6px}
+.schemaFig figcaption ul{margin:8px 0 4px;padding-left:20px;font-size:14px}
+.lnk{display:inline;border:0;background:none;color:var(--acc);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
+.seg{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.seg button{flex:1 1 90px;min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
+.seg button.on.C{background:var(--ok);border-color:var(--ok);color:#fff}
+.seg button.on.E{background:var(--warn);border-color:var(--warn);color:#fff}
+.seg button.on.SO{background:var(--mute);border-color:var(--mute);color:#fff}
+.seg button.on.x{background:var(--ink);color:var(--card)}
+.ecart{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.reco{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:15px}
+.chk{display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:15px}
+.chk input{width:24px;height:24px;min-height:0;flex:none;margin:0}
+.nav{position:sticky;bottom:0;background:var(--bg);display:flex;gap:10px;padding:12px 0;border-top:1px solid var(--line);margin-top:20px}
+.nav button{flex:1;min-height:50px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+.nav button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+.steps{list-style:none;padding:0;margin:0}
+.steps li button{display:flex;width:100%;justify-content:space-between;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:12px 14px;font:inherit;margin:6px 0;min-height:50px;text-align:left;cursor:pointer}
+.pill{font-size:13px;font-weight:700;padding:2px 9px;border-radius:99px;white-space:nowrap}
+.pill.ok{background:var(--ok);color:#fff}.pill.todo{background:var(--bad);color:#fff}.pill.w{background:var(--warn);color:#fff}
+.calc{font-size:14px;margin-top:4px;color:var(--mute)}.calc.al{color:var(--warn);font-weight:700}
+.prev{font-size:13px;color:var(--mute)}
+.alert{border-left:4px solid var(--warn);background:var(--card);padding:10px 12px;border-radius:8px;margin:8px 0}
+.verdict{font-size:20px;font-weight:800;padding:14px;border-radius:10px;color:#fff}
+.verdict.ok{background:var(--ok)}.verdict.w{background:var(--warn)}.verdict.bad{background:var(--bad)}
+canvas.sig{width:100%;height:150px;background:#fff;border:1px solid var(--line);border-radius:8px;touch-action:none;display:block}
+.photo{max-width:140px;border-radius:6px;margin-top:8px;display:block}
+.muted{color:var(--mute)}.small{font-size:13px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:8px;z-index:9;max-width:90vw}
+dialog{border:0;border-radius:12px;padding:18px;max-width:560px;width:92vw;background:var(--card);color:var(--ink)}
+dialog textarea{min-height:200px;font-size:12px;font-family:ui-monospace,monospace}
+/* Protocole imprimable */
+.doc{background:#fff;color:#111;padding:22px;border-radius:6px;font-size:13px;line-height:1.4}
+.doc h1{font-size:22px;margin:0}.doc h2{font-size:15px;margin:18px 0 6px;border-bottom:2px solid #111;padding-bottom:2px}
+.doc table{width:100%;border-collapse:collapse;margin:4px 0}.doc td,.doc th{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}
+.doc th{background:#f0f0f0;font-weight:600}
+.doc .hd{display:flex;justify-content:space-between;gap:10px;border-bottom:3px solid #e20040;padding-bottom:8px;margin-bottom:10px;align-items:center}.doc .logo{height:46px;width:auto}
+.doc .vd{font-weight:800;font-size:15px;padding:8px;border:2px solid #111;margin:8px 0}
+.doc .sig img{height:70px}.doc .pb{break-before:page}
+.doc .phgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.doc .phgrid figure{margin:0;break-inside:avoid}.doc img.ph{width:100%;height:auto;max-height:180px;object-fit:contain;display:block}.doc figcaption{font-size:11px}
+.doc .schemaFig{border:0;padding:0;break-inside:avoid}.doc .schema{max-width:360px;margin:0}.doc .schemaFig ul{font-size:11px}
+@media print{header.top,.noprint,.nav{display:none!important}body{background:#fff}main{max-width:none;padding:0}.doc{padding:0;border-radius:0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><img src="assets/logo.jpg" alt="CTA Klima Kälte Wärme"><b>Protocoles terrain</b><span class="sp"></span><button id="homeBtn" type="button">Accueil</button></header>
+<main id="app"><p>Chargement…</p></main>
+<input type="file" id="fileIn" accept=".json,application/json" hidden>
+<dialog id="dlg"><div id="dlgBody"></div></dialog>
+<script src="config/regles.js"></script>
+<script src="config/refrigerants.js"></script>
+<script src="config/questionnaire.js"></script>
+<script src="schemas.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
