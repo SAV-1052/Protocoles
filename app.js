@@ -399,7 +399,8 @@ function schemaDonnees() {
 function vHome() {
   const d = S.dossier, m = d?.machine;
   let h = `<h1>Protocoles de mise en service et d'entretien</h1><p class="lead">Questionnaire guidé, checklist de sécurité selon le réfrigérant, protocole PDF. Fonctionne hors ligne.</p>`;
-  if (S.cur) h += `<button class="btn main" data-a="reprendre"><b>Reprendre l'intervention en cours</b><small>${esc(S.cur.type === 'MES' ? 'Mise en service' : 'Entretien')} · ${esc(m?.ass)} · ${esc(m?.client)}</small></button>`;
+  if (S.cur) h += `<button class="btn main" data-a="reprendre"><b>Reprendre l'intervention en cours</b><small>${esc(S.cur.type === 'MES' ? 'Mise en service' : 'Entretien')} · ${esc(m?.ass)} · ${esc(m?.client)}</small></button>
+    <button class="btn" data-a="abandon"><b>Abandonner l'intervention en cours</b><small>Les réponses saisies seront perdues</small></button>`;
   if (d) {
     h += `<div class="card"><b>Dossier ouvert : n° ASS ${esc(m.ass || '–')}</b><div class="muted">${esc(m.client || '')} · ${esc(m.marque || '')} ${esc(m.modele || '')} · ${esc(fluide()?.nom || '')}</div>`;
     if (d.interventions.length) h += `<div class="small" style="margin-top:8px">${d.interventions.map((x, k) => `${fmtDate(x.date)} · ${x.type === 'MES' ? 'Mise en service' : 'Entretien'} · ${esc(x.verdict)} <button class="lnk" data-a="voir" data-k="${k}">voir</button>`).join('<br>')}</div>`;
@@ -729,8 +730,9 @@ app.addEventListener('click', e => {
     case 'editMachine': return go('machine');
     case 'exporter': return exporter();
     case 'ouvrir': return $('#fileIn').click();
-    case 'creer': if (S.cur && !confirmLoss()) return; S.dossier = nouveauDossier(); S.cur = null; return go('machine');
-    case 'exemple': if (S.cur && !confirmLoss()) return; S.dossier = exemple(); S.cur = null; return go('home');
+    case 'creer': return confirmLoss(() => { S.dossier = nouveauDossier(); S.cur = null; go('machine'); });
+    case 'exemple': return confirmLoss(() => { S.dossier = exemple(); S.cur = null; go('home'); });
+    case 'abandon': return confirmLoss(() => { S.cur = null; go('home'); toast('Intervention abandonnée'); });
     case 'voir': S.voir = +b.dataset.k; S.view = 'protocole'; save(); return render();
     case 'protocole': return go('protocole');
     case 'print': try { window.print(); } catch (er) {} return toast('Si rien ne s\'ouvre, l\'impression est bloquée ici : elle fonctionne dans l\'application installée.');
@@ -743,7 +745,16 @@ app.addEventListener('click', e => {
     }
   }
 });
-function confirmLoss() { toast('Une intervention est en cours : termine-la d\'abord ou utilise « Reprendre ».'); return false; }
+// Intervention en cours : on demande avant de la perdre (au lieu de bloquer)
+function confirmLoss(suite) {
+  if (!S.cur) return suite();
+  dialog(`<h2>Abandonner l'intervention en cours ?</h2><p>${esc(S.cur.type === 'MES' ? 'Mise en service' : 'Entretien')} du ${esc(fmtDate(S.cur.date))} : les réponses saisies seront perdues. Le dossier machine n'est pas modifié.</p><div class="nav"><button data-close>Garder</button><button class="go" data-abandon>Abandonner</button></div>`);
+  $('#dlg').querySelector('[data-abandon]').onclick = () => {
+    // Deuxième confirmation
+    dialog(`<h2>Confirmer l'abandon</h2><p>Les réponses, mesures et photos de cette intervention seront <b>définitivement supprimées</b>.</p><div class="nav"><button data-close>Non, garder</button><button class="go" data-abandon2>Oui, supprimer</button></div>`);
+    $('#dlg').querySelector('[data-abandon2]').onclick = () => { $('#dlg').close(); suite(); };
+  };
+}
 function refreshNav() { const all = sections(), s = all.find(x => x.id === S.sec), n = s ? manquants(s).length : 0, b = app.querySelector('.nav .go'); if (b && S.view === 'section') b.textContent = b.textContent.replace(/ \(\d+\)$/, '') + (n ? ` (${n})` : ''); }
 // Rouge = à remplir, vert = complet
 function couleur(el) { const k = el.dataset.req; if (!k || k === 'opt') return; const ok = valide(k, el.value); el.classList.toggle('ko', !ok); el.classList.toggle('okf', ok); }
@@ -783,7 +794,7 @@ app.addEventListener('change', e => {
 $('#fileIn').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(txt => {
-    try { const d = JSON.parse(txt); if (d.format !== 'cta-dossier-machine') throw 0; if (S.cur) return confirmLoss(); S.dossier = d; S.view = 'home'; save(); render(); toast('Dossier ouvert'); }
+    try { const d = JSON.parse(txt); if (d.format !== 'cta-dossier-machine') throw 0; confirmLoss(() => { S.cur = null; S.dossier = d; S.view = 'home'; save(); render(); toast('Dossier ouvert'); }); }
     catch (er) { toast('Ce fichier n\'est pas un dossier machine CTA.'); }
   });
   e.target.value = '';
