@@ -453,21 +453,39 @@ function vHome() {
   S.voir = null;
   // Démarrage abandonné avant « Commencer » : on ne garde pas l'onglet vide
   const vide = S.tabs.filter(t => t.tmp && !t.cur); if (vide.length) { S.tabs = S.tabs.filter(t => !vide.includes(t)); if (!tab()) S.act = null; save(); }
-  let h = `<h1 class="accueil">Protocoles de mise en service et d'entretien</h1>`;
-  h += `<button class="btn main" data-a="demarrer"><b>Démarrer une intervention</b><small>Mise en service ou entretien, sur support vierge ou dossier préparé</small></button>
+  const T = S.homeTab || 'machines';
+  let h = `<h1 class="accueil">Protocoles terrain</h1><div class="seg hometabs">${[['machines', 'Machines'], ['oibt', 'OIBT'], ['secu', 'Sécurité'], ['outils', 'Outils']].map(([k, l]) => `<button class="x${T === k ? ' on' : ''}" data-ht="${k}">${l}</button>`).join('')}</div>`;
+  if (T === 'machines') {
+    h += `<button class="btn main" data-a="demarrer"><b>Démarrer une intervention</b><small>Mise en service ou entretien, sur support vierge ou dossier préparé</small></button>
     <button class="btn" data-a="creer"><b>Préparer un nouveau dossier</b><small>Client, machine, réfrigérant, emplacement : à enregistrer sur SharePoint</small></button>
     <button class="btn" data-a="ouvrir"><b>Ouvrir un dossier existant</b><small>Consulter ou compléter un dossier (.json) depuis SharePoint / OneDrive</small></button>`;
-  if (S.tabs.length) {
-    h += `<h2>En cours sur cet appareil (${S.tabs.length})</h2>`;
-    for (const t of S.tabs) {
-      const r = tabResume(t);
-      h += `<div class="card tabc${t.cur ? ' enc ' + t.cur.type : ''}"><b>${esc(r.titre)}</b><div class="muted">${esc(r.sous)}</div><div class="small" style="margin:4px 0 8px"><b>${esc(r.etat)}</b></div>
+    const mach = S.tabs.filter(t => !t.dossier.oibtSeul);
+    if (mach.length) {
+      h += `<h2>En cours sur cet appareil (${mach.length})</h2>`;
+      for (const t of mach) {
+        const r = tabResume(t);
+        h += `<div class="card tabc${t.cur ? ' enc ' + t.cur.type : ''}"><b>${esc(r.titre)}</b><div class="muted">${esc(r.sous)}</div><div class="small" style="margin:4px 0 8px"><b>${esc(r.etat)}</b></div>
         <div class="row"><button class="go" data-a="tabOpen" data-t="${t.id}">Reprendre</button><button class="del" data-a="tabClose" data-t="${t.id}">🗑 Supprimer</button></div></div>`;
+      }
+      h += `<p class="small muted">Tout reste en mémoire sur cet appareil, même sans réseau. Enregistre chaque dossier sur SharePoint dès que possible.</p>`;
     }
-    h += `<p class="small muted">Tout reste en mémoire sur cet appareil, même sans réseau. Enregistre chaque dossier sur SharePoint dès que possible.</p>`;
+    h += `<button class="btn" data-a="exemple"><b>Charger un exemple</b><small>PAC air-eau R290, pour essayer l'outil</small></button>`;
+  } else if (T === 'oibt') {
+    h += `<p class="lead">Liste des travaux effectués et procès-verbal de première vérification, pour le porteur de l'autorisation de raccordement (OIBT art. 15 et 25).</p>
+    <button class="btn main" data-a="obNew"><b>Nouveau protocole OIBT</b><small>Sans dossier machine : adresse et n° ASS saisis dans le protocole</small></button>`;
+    const avec = S.tabs.filter(t => !t.dossier.oibtSeul);
+    if (avec.length) h += `<h2>Pour un dossier en cours</h2>` + avec.map(t => { const r = tabResume(t); return `<button class="btn" data-a="obFor" data-t="${t.id}"><b>${esc(r.titre)}</b><small>${t.dossier.oibtCur ? 'Reprendre le protocole OIBT en cours' : 'Nouveau protocole OIBT pour cette machine'}</small></button>`; }).join('');
+    const seuls = S.tabs.filter(t => t.dossier.oibtSeul);
+    if (seuls.length) h += `<h2>Protocoles OIBT en cours</h2>` + seuls.map(t => { const r = tabResume(t); return `<div class="card"><b>${esc(r.titre)}</b><div class="row" style="margin-top:8px"><button class="go" data-a="obFor" data-t="${t.id}">Reprendre</button><button class="del" data-a="tabClose" data-t="${t.id}">🗑 Supprimer</button></div></div>`; }).join('');
+  } else if (T === 'secu') {
+    h += `<p class="lead">Fiches courtes, avec leurs sources. Lisibles hors ligne.</p>` + (CFG.fiches || []).map(f => `<button class="btn" data-fiche="${f.id}"><b>${esc(f.titre)}</b><small>${esc(f.resume)}</small></button>`).join('');
+    S.retour = 'home';
+  } else {
+    h += `<h2>Calcul d'échangeur</h2>
+    <button class="btn" data-a="oCalc" data-m="1"><b>Un côté</b><small>Puissance, débit ou température manquante</small></button>
+    <button class="btn" data-a="oCalc" data-m="2"><b>Primaire + secondaire</b><small>Pincement, écart entre les deux côtés, valeurs manquantes</small></button>
+    <button class="btn" data-a="oCalc" data-m="ecs"><b>Échangeur ECS</b><small>Jusqu'à quelle température de boiler l'échangeur suffit</small></button>`;
   }
-  h += `<h2>Outils</h2><div class="outils"><button class="btn" data-a="oFiches"><b>⚠️ Sécurité</b><small>Fiches courtes et sourcées</small></button><button class="btn" data-a="oCalcul"><b>🧮 Calcul d'échangeur</b><small>Puissance, débit, températures, échangeur ECS</small></button></div>`;
-  h += `<button class="btn" data-a="exemple"><b>Charger un exemple</b><small>PAC air-eau R290, pour essayer l'outil</small></button>`;
   app.innerHTML = h;
 }
 function vDossier() {
@@ -477,6 +495,7 @@ function vDossier() {
   h += `</div>`;
   h += S.cur ? `<button class="btn main" data-a="reprendre"><b>Reprendre l'intervention en cours</b><small>${typeLib(S.cur.type)} · ${fmtDate(S.cur.date)} · ${esc(S.cur.technicien)}</small></button>`
              : `<button class="btn main" data-a="nouvelle"><b>Démarrer une intervention</b><small>Mise en service ou entretien sur cette machine</small></button>`;
+  h += `<button class="btn" data-a="oibt"><b>⚡ Protocole OIBT</b><small>${S.dossier.oibtCur ? 'Reprendre le protocole en cours' : 'Liste des travaux et première vérification (porteur de l\'autorisation)'}${S.dossier.oibt?.length ? ` · ${S.dossier.oibt.length} enregistré(s)` : ''}</small></button>`;
   h += `<button class="btn" data-a="editMachine"><b>Compléter le dossier machine</b><small>Client, machine, réfrigérant, emplacement</small></button>
     <button class="btn" data-a="exporter"><b>Enregistrer le dossier</b><small>Fichier à déposer sur SharePoint</small></button>
     ${S.cur ? `<button class="btn" data-a="abandonCur"><b>${S.cur.corr ? 'Annuler la correction' : 'Abandonner l\'intervention en cours'}</b><small>${S.cur.corr ? 'Le protocole d\'origine est conservé' : 'Les réponses saisies seront perdues, le dossier reste'}</small></button>` : ''}
@@ -700,6 +719,25 @@ function conseils(r, nom, fl) {
 }
 const conseilsHtml = l => l.length ? `<div class="autoRes W"><b>Hypothèses à vérifier</b><ul class="points">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
 // Comparaison primaire / secondaire (contre-courant)
+// Écart entre puissances primaire et secondaire : ce qui suffirait à l'expliquer (vérifié par le calcul)
+function lectureEcart(ra, rb, nc) {
+  const [hi, lo] = ra.p >= rb.p ? [ra, rb] : [rb, ra], pct = (1 - lo.p / hi.p) * 100, out = [];
+  const dTa = ra.dT * Math.abs(1 - rb.p / ra.p), dTb = rb.dT * Math.abs(1 - ra.p / rb.p);
+  const fa = Math.abs(rb.p / ra.p - 1) * 100, fb = Math.abs(ra.p / rb.p - 1) * 100;
+  out.push(`Le côté ${nc(hi)} donne plus que le côté ${nc(lo)} (${r1(hi.p)} contre ${r1(lo.p)} kW, écart ${Math.round(pct)} %). En marche stable, les deux puissances sont égales, aux pertes de l'échangeur près (faibles s'il est isolé) : un tel écart oriente d'abord vers la mesure.`);
+  out.push(`Pour l'expliquer à elle seule, il suffirait d'une erreur de ${r1(dTa)} K sur le ΔT primaire (${r1(ra.dT)} K mesurés) ou de ${r1(dTb)} K sur le ΔT secondaire (${r1(rb.dT)} K), ou d'une erreur de ${Math.round(fa)} % sur le débit primaire ou de ${Math.round(fb)} % sur le débit secondaire.`);
+  out.push(Math.min(dTa, dTb) <= 0.5
+    ? 'Une erreur de sonde de cet ordre est courante (sonde à contact, mal placée ou mal isolée) : c\'est l\'hypothèse la plus simple. À vérifier : sondes, si possible avec un même thermomètre des deux côtés.'
+    : 'C\'est plus qu\'une simple imprécision de sonde. Hypothèses : débit pris sur un réglage ou une courbe de pompe plutôt que mesuré, fluide ou concentration mal renseignés, relevés pas simultanés ou machine pas stabilisée (compresseur qui module, dégivrage), by-pass ou V3V entre l\'échangeur et les points de mesure. À vérifier : relever les 4 températures en même temps, machine stable ; mesurer le débit réel (compteur, ΔP de l\'échangeur ou de la pompe sur sa courbe).');
+  for (const [r, k] of [[ra, 'a'], [rb, 'b']]) {
+    const c = S.calc[k], conc = num(c.conc) || 0;
+    if (c.fluide !== 'mpg' && c.fluide !== 'meg') continue;
+    const t = (r.te + r.ts) / 2, rc = x => { const q = proprietes(c.fluide, Math.max(0, Math.min(50, x)), t); return q.rho * q.cp; };
+    const d = Math.round(Math.max(Math.abs(rc(conc + 10) / rc(conc) - 1), Math.abs(rc(conc - 10) / rc(conc) - 1)) * 100);
+    out.push(`Côté ${nc(r)} (glycol ${r1(conc)} %) : 10 points de concentration en plus ou en moins changent la puissance calculée d'environ ${d} %. À vérifier : concentration réelle (réfractomètre).`);
+  }
+  return out;
+}
 function bilanHtml(ra, rb, R2 = {}) {
   if (!ra || !rb || ra.err || rb.err) {
     const it = [];
@@ -736,8 +774,7 @@ function bilanHtml(ra, rb, R2 = {}) {
   const ps = [...conseils(ra, 'primaire', S.calc.a.fluide), ...conseils(rb, 'secondaire', S.calc.b.fluide)];
   if (d1 > 0 && d2 > 0) {
     if (ecart > E.ecartBilanPct) {
-      const gly = [S.calc.a.fluide, S.calc.b.fluide].some(f => f !== 'eau'), pt = ra.dT <= rb.dT ? ra : rb, errPct = Math.round(50 / pt.dT);
-      ps.push(`Puissances différentes. Hypothèses : imprécision de mesure (côté ${nc(pt)}, ΔT ${r1(pt.dT)} K : une erreur de sonde de 0,5 K y fausse déjà la puissance de ${errPct} %), débit réel différent de la valeur saisie, sonde mal placée ou mal isolée, ${gly ? 'concentration du glycol différente de celle saisie, ' : ''}by-pass ou V3V qui mélange les circuits entre l'échangeur et les points de mesure. À vérifier : débit réel (compteur, ΔP de l'échangeur ou de la pompe sur sa courbe), sondes${gly ? ', concentration' : ''}.`);
+      ps.push(...lectureEcart(ra, rb, nc));
     }
     if (pin > E.pincementMaxK) ps.push('Pincement élevé : à puissance égale, l\'échangeur échange moins bien que prévu. Hypothèses : encrassement, air, échangeur petit pour la puissance, raccordement en co-courant (entrée et sortie inversées d\'un côté), glycol froid et donc visqueux, ou sonde décalée (le pincement est la différence entre deux sondes). Un ΔT élevé ou un débit faible ne l\'expliquent pas : ils resserrent plutôt le pincement, même en tenant compte de la baisse d\'échange due au débit. À vérifier : sens de raccordement, sondes, perte de charge, purge ; un nettoyage pourrait être nécessaire.');
   }
@@ -950,16 +987,16 @@ function vSynthese() {
   <label class="f">Signature client</label><canvas class="sig" data-sig="sigClient"></canvas><button class="noprint" data-clear="sigClient" style="margin-top:4px">Effacer</button>`;
   return h;
 }
-function initSig() {
+function initSig(store = S.cur.synth, apres = refreshNav) {
   app.querySelectorAll('canvas.sig').forEach(cv => {
     const k = cv.dataset.sig, ctx2 = cv.getContext('2d'), w = cv.clientWidth, ht = cv.clientHeight;
     cv.width = w * 2; cv.height = ht * 2; ctx2.scale(2, 2); ctx2.lineWidth = 2.2; ctx2.lineCap = 'round'; ctx2.strokeStyle = '#111';
-    if (S.cur.synth[k]) { const im = new Image(); im.onload = () => ctx2.drawImage(im, 0, 0, w, ht); im.src = S.cur.synth[k]; }
+    if (store[k]) { const im = new Image(); im.onload = () => ctx2.drawImage(im, 0, 0, w, ht); im.src = store[k]; }
     let on = false;
     const pt = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     cv.onpointerdown = e => { on = true; cv.setPointerCapture(e.pointerId); ctx2.beginPath(); ctx2.moveTo(...pt(e)); };
     cv.onpointermove = e => { if (!on) return; ctx2.lineTo(...pt(e)); ctx2.stroke(); };
-    cv.onpointerup = () => { if (!on) return; on = false; S.cur.synth[k] = cv.toDataURL('image/png'); save(); refreshNav(); };
+    cv.onpointerup = () => { if (!on) return; on = false; store[k] = cv.toDataURL('image/png'); save(); apres(); };
   });
 }
 
@@ -1107,11 +1144,14 @@ app.addEventListener('click', e => {
   }
   if (b.dataset.fiche) { S.fiche = b.dataset.fiche; S.view = 'fiche'; save(); render(); scrollTo(0, 0); return; }
   if (b.dataset.cxt) { etatCalc().ecs.type = b.dataset.cxt; save(); return rerender(); }
+  if (b.dataset.ht) { S.homeTab = b.dataset.ht; save(); return render(); }
+  if (b.dataset.obt) { oibtCur().type = b.dataset.obt; save(); return rerender(); }
   if (b.dataset.cxe) { etatCalc().ecs.src = b.dataset.cxe; save(); return rerender(); }
   if (b.dataset.cxm) { etatCalc().mode = b.dataset.cxm; save(); return rerender(); }
   if (b.dataset.cxf) { const [k, v] = b.dataset.cxf.split(':'); etatCalc()[k].fluide = v; save(); return rerender(); }
   if (b.dataset.cxs) { const [k, v] = b.dataset.cxs.split(':'); etatCalc()[k].sens = v; save(); return rerender(); }
   if (b.dataset.conf) { const r = S.cur.rep[b.dataset.conf]; if (r) delete r.repris; save(); return rerender(); }
+  if (b.dataset.clearob) { delete oibtCur().sig; save(); render(); return; }
   if (b.dataset.clear) { delete S.cur.synth[b.dataset.clear]; save(); render(); return; }
   const go = v => { S.view = v; S.voir = null; save(); render(); scrollTo(0, 0); };
   switch (a) {
@@ -1120,11 +1160,22 @@ app.addEventListener('click', e => {
     case 'fiches': return go('fiches');
     case 'oFiches': S.retour = 'home'; return go('fiches');
     case 'oCalcul': S.retour = 'home'; return go('calcul');
+    case 'oCalc': etatCalc().mode = b.dataset.m; S.retour = 'home'; return go('calcul');
+    case 'obNew': { const d = nouveauDossier(); d.oibtSeul = true; newTab(d); return go('oibt'); }
+    case 'obFor': S.act = b.dataset.t; return go('oibt');
+    case 'obRetour': return go(S.dossier.oibtSeul ? 'home' : 'dossier');
     case 'retour': { const v = S.retour && !['fiches', 'fiche', 'calcul'].includes(S.retour) ? S.retour : 'home'; return go(v); }
     case 'cxVider': { const C = etatCalc(), garde = x => ({ fluide: x.fluide, sens: x.sens, conc: x.conc, cp: x.cp, rho: x.rho }); S.calc = { mode: C.mode, a: garde(C.a), b: garde(C.b), ecs: {}, x: {} }; save(); return render(); }
     case 'reprendre': case 'sommaire': return go('sommaire');
     case 'nouvelle': return go('start');
     case 'editMachine': return go('machine');
+    case 'oibt': return go('oibt');
+    case 'obDoc': oibtMemo(oibtCur()); return go('oibtDoc');
+    case 'obAdd': oibtCur().lignes.push({}); save(); return render();
+    case 'obDel': if (confirm('Supprimer cette ligne ?')) { oibtCur().lignes.splice(+b.dataset.i, 1); save(); render(); } return;
+    case 'obPrint': { const o = oibtCur(), miss = oibtManque(o); if (miss.length) return toast(`Protocole incomplet : ${miss.length} élément(s) à remplir.`);
+      const t0 = document.title; document.title = nomOibt(o); try { window.print(); } catch (er) {} setTimeout(() => { document.title = t0; }, 1000);
+      (S.dossier.oibt ||= []).push({ ...o, fait: new Date().toISOString() }); save(); return; }
     case 'exporter': return exporter();
     case 'demarrer': return go('source');
     case 'srcVierge': newTab(nouveauDossier()).tmp = true; return go('start');
@@ -1217,6 +1268,9 @@ app.addEventListener('input', e => {
     app.querySelectorAll('[data-cx]').forEach(x => { const [sd, ff] = x.dataset.cx.split('.'); const on = res[sd].k === ff; x.classList.toggle('calcule', on); x.placeholder = on ? 'calculé' : 'à saisir'; });
     const bl = $('#cxBilan'); if (bl) bl.innerHTML = bilanHtml(res.a, res.b); return;
   }
+  if (d.obm) { S.dossier.machine[d.obm] = t.value; save(); oibtMajMiss(); return; }
+  if (d.ob) { oibtCur()[d.ob] = t.value; save(); oibtMajMiss(); return; }
+  if (d.ol) { const [i, k] = d.ol.split('.'); oibtCur().lignes[+i][k] = t.value.trim(); save(); oibtMajMiss(); return; }
   if (d.rem) { (S.cur.rem ||= {})[d.rem] = t.value; save(); return; }
   if (d.sy) { S.cur.synth[d.sy] = t.type === 'checkbox' ? t.checked : t.value; save(); refreshNav(); return; }
   if (t.id === 'identOk') { S.cur.identOk = t.checked; save(); refreshNav(); }
@@ -1259,7 +1313,7 @@ $('#calcBtn').onclick = outil('calcul');
 function render() {
   if (!S.dossier && !['home', 'source', 'fiches', 'fiche', 'calcul'].includes(S.view)) S.view = 'home';
   if (!S.cur && ['sommaire', 'section'].includes(S.view)) S.view = 'dossier';
-  ({ home: vHome, source: vSource, fiches: vFiches, fiche: vFiche, calcul: vCalcul, dossier: vDossier, machine: vMachine, start: vStart, sommaire: vSommaire, section: vSection, protocole: vProtocole }[S.view] || vHome)();
+  ({ home: vHome, source: vSource, oibt: vOibt, oibtDoc: vOibtDoc, fiches: vFiches, fiche: vFiche, calcul: vCalcul, dossier: vDossier, machine: vMachine, start: vStart, sommaire: vSommaire, section: vSection, protocole: vProtocole }[S.view] || vHome)();
   // Bandeau permanent : type d'intervention visible d'un coup d'œil
   const bd = $('#bandeau'), on = S.cur && S.voir == null && ['sommaire', 'section', 'protocole'].includes(S.view);
   bd.hidden = !on;
@@ -1273,4 +1327,107 @@ window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude
 
 // Hors ligne : service worker (ignoré là où il n'est pas permis)
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* Protocole OIBT : liste des travaux effectués / procès-verbal de première vérification
+   pour le porteur de l'autorisation de raccordement (OIBT art. 15 et art. 25 al. 2).
+   L'outil consigne les mesures et constats du porteur. Il ne juge jamais la conformité à sa place. */
+(function () {
+  const COLS = [
+    // id, en-tête court, unité / précision, type : t = texte, n = mesure (valeur ou « n.a. »), c = constat (ok / n.a.)
+    ['rep', 'Repère', 'n° / groupe', 't'],
+    ['desc', 'Lieu et description des travaux', 'quoi ? où ?', 't'],
+    ['type', 'Organe de protection : type', 'B, C, D…', 't'],
+    ['inA', 'Organe de protection : IN', 'A', 'n'],
+    ['therm', 'Réglage thermique (moteur)', 'IN [A]', 'n'],
+    ['vis', 'Examen visuel', 'ok / n.a.', 'c'],
+    ['fonc', 'Essais fonctionnels', 'ok / n.a.', 'c'],
+    ['rpe', 'Conducteur PE : RPE / RLOW', 'Ω', 'n'],
+    ['riso', 'Résistance d\'isolement Riso', 'MΩ', 'n'],
+    ['idiff', 'IDiff / Ifuite', 'mA', 'n'],
+    ['iccPE', 'Icc L-PE fin', 'A', 'n'],
+    ['iccN', 'Icc L-N fin', 'A', 'n'],
+    ['ddrIn', 'DDR : IN', 'A', 'n'],
+    ['idn', 'DDR : IΔN', 'mA', 'n'],
+    ['t', 'DDR : temps de déclenchement', 'ms', 'n'],
+    ['champ', 'Champ tournant', 'ok / n.a.', 'c'],
+    ['u', 'Tension', 'V', 'n'],
+  ];
+  const ENTREPRISE = 'CTA AG'; // toujours (Yann, 22.12.2026)
+  const ENTETE = [
+    ['porteur', 'Porteur de l\'autorisation (nom, prénom)'],
+    ['objet', 'Objet (adresse, emplacement)'], ['periode', 'Date ou période des travaux'],
+    ['instr', 'Instruments de mesure utilisés (marque, type, n°)'],
+  ];
+  const MEMO = ['instr']; // repris d'un protocole à l'autre sur cet appareil
+  const memo = () => { try { return JSON.parse(localStorage.getItem('cta-oibt-memo') || '{}'); } catch (e) { return {}; } };
+  const okVal = (c, v) => { v = String(v ?? '').trim(); return c[3] === 't' ? !!v : c[3] === 'c' ? v === 'ok' || v === 'n.a.' : /^n\.?a\.?$/i.test(v) || num(v.replace(/^[<>≥≤]\s*/, '')) != null; }; // « >500 » accepté (affichage des testeurs)
+
+  window.oibtCur = function () {
+    const d = S.dossier; if (!d) return null;
+    if (!d.oibtCur) {
+      const m = d.machine, mm = memo();
+      d.oibtCur = { type: '', porteur: '', instr: mm.instr || '',
+        objet: [m.adresse, m.objet].filter(Boolean).join(' · '), periode: fmtDate(new Date().toISOString().slice(0, 10)), date: new Date().toISOString().slice(0, 10),
+        lignes: [{}], nomSig: mm.porteur || '' };
+    }
+    return d.oibtCur;
+  };
+  window.oibtManque = function (o) {
+    const miss = [];
+    if (!o.type) miss.push('Type : vérification initiale ou essais après réparation');
+    if (S.dossier.oibtSeul) for (const [id, t] of [['ass', 'N° ASS'], ['clientFinal', 'Client final'], ['adresse', 'Adresse de l\'installation']]) if (!String(S.dossier.machine[id] ?? '').trim()) miss.push(t);
+    for (const [id, t] of ENTETE) if (!String(o[id] ?? '').trim()) miss.push(t);
+    if (!o.sig) miss.push('Signature du porteur de l\'autorisation');
+    o.lignes.forEach((l, i) => { const k = COLS.filter(c => !okVal(c, l[c[0]])).length; if (k) miss.push(`Ligne ${i + 1} : ${k} case${k > 1 ? 's' : ''} à remplir (valeur ou « n.a. »)`); });
+    return miss;
+  };
+  const missHtml = miss => miss.length ? `<div class="calc"><b>Encore à remplir :</b><ul class="points">${miss.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+  const majMiss = () => { const miss = oibtManque(oibtCur()), el = $('#obMiss'), g = app.querySelector('[data-a="obDoc"]'); if (el) el.innerHTML = missHtml(miss); if (g) g.textContent = 'Voir le protocole' + (miss.length ? ` (${miss.length})` : ''); };
+  window.oibtMajMiss = majMiss;
+  window.vOibt = function () {
+    const o = oibtCur(), m = S.dossier.machine;
+    let h = `<h1>Protocole OIBT</h1><p class="lead">Liste des travaux effectués et procès-verbal de première vérification, par le porteur de l'autorisation de raccordement (OIBT art. 15 et 25). Tu saisis tes constats et tes mesures : l'outil ne juge pas la conformité. Pour une mesure sans objet, écris « n.a. ».</p>
+    <p class="small muted">N° ASS ${esc(m.ass || '–')} · ${esc(m.clientFinal || m.client || '')}</p>
+    <label class="f">Type de contrôle</label><div class="seg">${[['initiale', 'Vérification initiale'], ['reparation', 'Essais après réparation']].map(([k, l]) => `<button class="x${o.type === k ? ' on' : ''}" data-obt="${k}">${l}</button>`).join('')}</div>`;
+    if (S.dossier.oibtSeul) for (const [id, t] of [['ass', 'N° ASS'], ['clientFinal', 'Client final'], ['adresse', 'Adresse de l\'installation']]) h += `<label class="f" for="obm_${id}">${t}</label><input id="obm_${id}" data-obm="${id}" data-req="txt" value="${esc(m[id] ?? '')}">`;
+    for (const [id, t] of ENTETE) h += `<label class="f" for="ob_${id}">${t}</label><input id="ob_${id}" data-ob="${id}" data-req="txt" value="${esc(o[id] ?? '')}">`;
+    o.lignes.forEach((l, i) => {
+      h += `<div class="card"><h3>Ligne ${i + 1}</h3>`;
+      for (const c of COLS) {
+        const id = `ol_${i}_${c[0]}`, v = l[c[0]] ?? '';
+        h += `<label class="f" for="${id}">${c[1]} <small>(${c[2]})</small></label>`;
+        h += c[3] === 'c' ? `<select id="${id}" data-ol="${i}.${c[0]}" data-req="txt"><option value="">Choisir…</option>${['ok', 'n.a.'].map(x => `<option${v === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`
+          : `<input id="${id}" data-ol="${i}.${c[0]}" data-req="txt" value="${esc(v)}" ${c[3] === 'n' ? 'inputmode="decimal" placeholder="valeur, >valeur ou n.a."' : ''}>`;
+      }
+      if (o.lignes.length > 1) h += `<button class="del" data-a="obDel" data-i="${i}" style="margin-top:8px">🗑 Supprimer la ligne</button>`;
+      h += `</div>`;
+    });
+    h += `<button class="btn" data-a="obAdd"><b>+ Ajouter une ligne</b><small>Un circuit ou un composant par ligne</small></button>
+    <label class="f">Signature du porteur de l'autorisation</label><canvas class="sig" data-sig="sig"></canvas><button class="noprint" data-clearob="1" style="margin-top:4px">Effacer</button>`;
+    const miss = oibtManque(o);
+    h += `<div id="obMiss">${missHtml(miss)}</div>`;
+    h += `<div class="nav"><button data-a="obRetour">Retour</button><button class="go" data-a="obDoc">Voir le protocole${miss.length ? ` (${miss.length})` : ''}</button></div>
+    <p class="small muted">Base : OIBT (RS 734.27, état le 31.10.2025) art. 15 (autorisation de raccordement) et art. 25 (annonce préalable au gestionnaire de réseau, première vérification ou contrôle, procès-verbal signé et conservé, liste des travaux, remise au propriétaire) ; contenu des mesures selon la directive ESTI sur l'examen art. 15 (01.07.2024, état 01.03.2025) et SN 411000 (NIBT) ; mise en page selon le modèle « Liste des travaux effectués » de l'ESTI.</p>`;
+    app.innerHTML = h; couleurs(); initSig(o, majMiss);
+  };
+  window.vOibtDoc = function () {
+    const o = oibtCur(), m = S.dossier.machine, miss = oibtManque(o), x = v => esc(v ?? '');
+    const cb = on => `<span class="obcb">${on ? '☒' : '☐'}</span>`;
+    let h = miss.length ? `<div class="alert noprint">Protocole incomplet : ${miss.length} élément(s) à remplir. Brouillon seulement.</div>` : '';
+    h += `<div class="doc oibt"><div class="hd"><img class="logo" src="assets/logo.jpg" alt="CTA"><div style="flex:1"><div class="titreDoc OIBT">LISTE DES TRAVAUX EFFECTUÉS / PROCÈS-VERBAL DE LA PREMIÈRE VÉRIFICATION POUR LE PORTEUR DE L'AUTORISATION</div></div><div style="text-align:right">N° ASS <b>${x(m.ass)}</b><br>${x(m.clientFinal)}</div></div>
+    <table class="obh"><tr><td>Vérification initiale ${cb(o.type === 'initiale')} &nbsp; Essais après réparation ${cb(o.type === 'reparation')}</td><th>Entreprise</th><td>${ENTREPRISE}</td></tr>
+    <tr><th>Objet / Période</th><td>${x(o.objet)} · ${x(o.periode)}</td><th>Porteur de l'autorisation</th><td>${x(o.porteur)}</td></tr>
+    <tr><th>Instruments de mesure utilisés</th><td>${x(o.instr)}</td><th>N° d'installation (n° ASS)</th><td>${x(m.ass)}</td></tr></table>
+    <table class="obt"><tr><th colspan="2">Installations</th><th colspan="5">Organe de protection et contrôles</th><th colspan="9">Mesures</th><th>U</th></tr>
+    <tr>${COLS.map(c => `<th>${esc(c[1])}<br><small>${esc(c[2])}</small></th>`).join('')}</tr>
+    ${o.lignes.map(l => `<tr>${COLS.map(c => `<td>${x(l[c[0]])}</td>`).join('')}</tr>`).join('')}</table>
+    <table class="obf"><tr><th>Exécuteur des travaux d'installation<br><small>Contrôle des travaux effectués (OIBT art. 25)</small></th><th>Type d'autorisation d'installer limitée</th><th>Organe de contrôle<br><small>Contrôles techniques (OIBT art. 32) / rapports périodiques (OIBT art. 36)</small></th></tr>
+    <tr><td>Nom : ${x(o.porteur)}<br>Date : ${fmtDate(o.date)}<br>Signature : ${o.sig ? `<img src="${o.sig}" alt="Signature" style="height:40px;vertical-align:middle">` : ''}</td><td>${cb(false)} Art. 13 Installations propres à l'entreprise<br>${cb(false)} Art. 14 Installations spéciales<br>${cb(true)} Art. 15 Autorisation de raccordement<br>${cb(false)} 14.4 / 15.4 Maintenance et réparation sans autorisation</td><td>Entreprise / timbre / nom<br><br>Date / signature :</td></tr></table>
+    <p class="small">Procès-verbal signé par le porteur et conservé à l'attention des organes de contrôle ; remis au propriétaire de l'installation (OIBT art. 25 al. 2 à 4). Mesures et constats saisis par le porteur de l'autorisation.</p></div>`;
+    h += `<div class="nav"><button data-a="oibt">Modifier</button><button class="go" data-a="obPrint">Générer le PDF</button></div>`;
+    app.innerHTML = h;
+  };
+  window.nomOibt = o => `${String(o.date).replace(/-/g, '').slice(2)}_ASS_${partNom(S.dossier.machine.ass, 'sans-numero')}_${partNom(S.dossier.machine.clientFinal, 'client-final')}_Prot-OIBT`;
+  window.oibtMemo = function (o) { const mm = memo(); for (const k of MEMO) if (o[k]) mm[k] = o[k]; try { localStorage.setItem('cta-oibt-memo', JSON.stringify(mm)); } catch (e) {} };
+})();
 }
