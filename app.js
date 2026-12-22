@@ -585,7 +585,8 @@ function champsEcs(e) {
     if (pl) L.push(['dts', 'ΔT secondaire (côté boiler)', 'K, mesuré ou réglage de la pompe de charge']);
   }
   else {
-    L.push(['p', 'Puissance transmise', 'kW'], ['pe', 'Primaire (côté machine) : entrée', '°C'], ['ps', 'Primaire (côté machine) : sortie', '°C']);
+    if (src === 'selection') L.push(['p', 'Puissance de la sélection', 'kW']);
+    L.push(['pe', 'Primaire (côté machine) : entrée', '°C'], ['ps', 'Primaire (côté machine) : sortie', '°C']);
     if (pl) L.push(['se', 'Secondaire (côté boiler) : entrée', '°C'], ['ss', 'Secondaire (côté boiler) : sortie', '°C']);
     else L.push(['tbm', 'Température du boiler au moment de la mesure', '°C']);
   }
@@ -600,7 +601,7 @@ function vEcs(C) {
   <p class="lead">Un échangeur choisi pour un boiler à 40 °C peut devenir trop petit quand le boiler monte. L'outil estime jusqu'à quelle température de boiler l'échangeur transmet encore la puissance de la machine. Le résultat est une tendance.</p>
   <h2>Type d'échangeur</h2>${segE('cxt', pl ? 'plaques' : 'serpentin', [['plaques', 'À plaques'], ['serpentin', 'Serpentin dans le boiler']])}
   <h2>Point de départ du calcul</h2>${segE('cxe', src, pl ? [['mesure', 'Mesures sur site'], ['selection', 'Fiche ou plaque'], ['reference', 'Valeurs de référence']] : [['mesure', 'Mesures sur site'], ['reference', 'Valeurs de référence']])}
-  <p class="small muted">${src === 'mesure' ? `Relevés en charge ECS, machine en marche stable. Puissance : affichage de la machine, ou calcul avec l'onglet « Primaire + secondaire ». L'état réel de l'échangeur (encrassement) est pris en compte.` : src === 'selection' ? `Valeurs de la fiche de sélection ou de la plaque de l'échangeur (souvent sous l'isolant).` : pl ? `Sans données : on suppose un échangeur choisi au plus juste pour la température indiquée (pincement ${RE.plaques.pincementK} K, avec les ΔT que tu saisis). Tendance seulement.` : `Sans mesures : coefficient d'échange de référence ${RE.serpentin.uKwM2K} kW/m²·K avec le ΔT primaire que tu saisis. Ordre de grandeur seulement : le serpentin réel peut faire nettement mieux ou moins bien.`}</p>`;
+  <p class="small muted">${src === 'mesure' ? `Relevés en charge ECS, machine en marche stable et si possible à pleine puissance (début de charge). Hypothèse du calcul : pendant la mesure, la machine transmettait toute sa puissance ECS. Si elle modulait, l'estimation est trop optimiste (limite réelle plus basse). L'état réel de l'échangeur (encrassement) est pris en compte.` : src === 'selection' ? `Valeurs de la fiche de sélection ou de la plaque de l'échangeur (souvent sous l'isolant).` : pl ? `Sans données : on suppose un échangeur choisi au plus juste pour la température indiquée (pincement ${RE.plaques.pincementK} K, avec les ΔT que tu saisis). Tendance seulement.` : `Sans mesures : coefficient d'échange de référence ${RE.serpentin.uKwM2K} kW/m²·K avec le ΔT primaire que tu saisis. Ordre de grandeur seulement : le serpentin réel peut faire nettement mieux ou moins bien.`}</p>`;
   for (const f of champsEcs(e)) {
     if (f[0] === 'G') { h += `<h2>${f[1]}</h2><p class="small muted">${f[2]}</p>`; continue; }
     const [id, t, u] = f;
@@ -608,13 +609,14 @@ function vEcs(C) {
   }
   h += `<h2>Estimation</h2><div id="cxEcs">${ecsHtml(e)}</div>
   <div class="nav"><button data-a="cxVider">Tout effacer</button><button data-a="retour">Retour</button></div>
-  <p class="small muted">Estimation, pas une sélection : UA et débits supposés constants, puissance de la machine supposée constante. ${pl ? 'Échangeur à contre-courant, eau du boiler entrant à la température du boiler (charge par le bas).' : 'Eau du boiler supposée à température uniforme autour du serpentin.'} Valeurs de référence : ordres de grandeur indicatifs, sans source normative, réglables dans config/regles.js. La sélection du fabricant et la fiche de la machine font foi.</p>`;
+  <p class="small muted">Estimation, pas une sélection : UA et débits supposés constants, puissance de la machine supposée constante (en réalité, celle d'une PAC baisse en général quand la température monte, ce qui repousse un peu la limite). ${pl ? 'Échangeur à contre-courant, eau du boiler entrant à la température du boiler (charge par le bas).' : 'Eau du boiler supposée à température uniforme autour du serpentin. L\'échange d\'un serpentin baisse quand l\'écart de température diminue : la limite réelle peut être un peu plus basse.'} Valeurs de référence : ordres de grandeur indicatifs, sans source normative, réglables dans config/regles.js. La sélection du fabricant et la fiche de la machine font foi.</p>`;
   app.innerHTML = h;
 }
 function calculEcs(e) {
   const pl = (e.type || 'plaques') === 'plaques', src = srcEcs(e), RE = R.echangeurEcs, v = {};
   for (const [k] of champsEcs(e).filter(f => f[0] !== 'G')) { v[k] = num(e[k]); if (v[k] == null) return { err: 'Complète toutes les valeurs pour lancer l\'estimation.' }; }
   if (v.pm <= 0 || (v.p != null && v.p <= 0) || (v.surf != null && v.surf <= 0)) return { err: 'Les puissances et la surface doivent être positives.' };
+  if (src === 'mesure') v.p = v.pm; // puissance inconnue sur site : machine supposée à pleine puissance pendant la mesure
   if (src === 'reference' && pl) { const d = RE.plaques; const ps = v.tsel + d.pincementK + Math.max(0, v.dts - v.dtp); Object.assign(v, { p: v.pm, se: v.tsel, ss: v.tsel + v.dts, ps, pe: ps + v.dtp }); }
   if (src === 'reference' && (v.dtp <= 0 || (pl && v.dts <= 0))) return { err: 'Les ΔT doivent être positifs.' };
   let c1, c2 = Infinity, ua;
@@ -661,8 +663,8 @@ function conseils(r, nom, fl) {
   const E = R.echangeur, out = [];
   if (!r || r.err) return out;
   const de = nom ? ` (${nom})` : '';
-  if (r.dT > E.dTMaxK) out.push(`ΔT élevé${de} : ${r1(r.dT)} K. Hypothèse : débit trop faible. À vérifier : filtre à tamis, vannes d'arrêt et d'équilibrage, pompe (vitesse, sens de rotation), présence d'air.`);
-  else if (r.dT < E.dTMinK && r.dT >= 0.05) out.push(`ΔT faible${de} : ${r1(r.dT)} K. Hypothèses : débit élevé, by-pass ou V3V ouverte, ou machine en charge partielle pendant la mesure. À vérifier : réglage de la pompe, vannes, puissance de la machine au moment de la mesure.`);
+  if (r.dT > E.dTMaxK) out.push(`ΔT élevé${de} : ${r1(r.dT)} K. Peut être normal si l'installation est prévue ainsi : à comparer au ΔT prévu (sélection, réglage). S'il est nettement plus haut, hypothèses : débit inférieur au débit prévu (filtre à tamis, vannes d'arrêt et d'équilibrage, pompe, air), ou puissance supérieure à celle prévue au moment de la mesure.`);
+  else if (r.dT < E.dTMinK && r.dT >= 0.05) out.push(`ΔT faible${de} : ${r1(r.dT)} K. À comparer au ΔT prévu (sélection, réglage). S'il est nettement plus bas, hypothèses : machine en charge partielle pendant la mesure, débit supérieur au débit prévu, ou by-pass / V3V qui mélange aller et retour entre l'échangeur et les points de mesure. Avec un petit ΔT, une erreur de sonde de 0,5 K fausse déjà le calcul de ${Math.round(50 / r.dT)} % : à garder en tête.`);
   if (fl === 'eau' && Math.min(r.te, r.ts) < R.antigel.margeEauK) out.push(`Eau à ${r1(Math.min(r.te, r.ts))} °C${de} : un risque de gel est possible. À vérifier : consigne de sécurité antigel ; un fluide glycolé pourrait être nécessaire.`);
   return out;
 }
@@ -686,17 +688,17 @@ function bilanHtml(ra, rb) {
   else {
     ligne(ecart > E.ecartBilanPct ? 'E' : 'C', `<b>Écart entre les deux côtés : ${Math.round(ecart)} %</b>${ecart > E.ecartBilanPct ? ` (seuil indicatif ${E.ecartBilanPct} %)<br>Les deux puissances devraient être proches : voir les hypothèses ci-dessous.` : '<br>Les deux bilans concordent.'}`);
     const cls = pin < E.pincementMinK || pin > E.pincementMaxK ? 'W' : 'C';
-    ligne(cls, `<b>Pincement : ${r1(pin)} K</b> (côté ${d1 < d2 ? `entrée du fluide chaud (${nc(chaud)})` : `sortie du fluide chaud (${nc(chaud)})`})${pin < E.pincementMinK ? `<br>Très faible (seuil indicatif ${E.pincementMinK} K) : possible avec un échangeur largement dimensionné, ou sonde décalée. À vérifier.` : pin > E.pincementMaxK ? `<br>Vigilance : au-dessus de ${E.pincementMaxK} K (règle CTA). À comparer à la valeur de conception ; pourrait indiquer un encrassement, de l'air ou un débit trop faible.` : `<br>En ordre (règle CTA : jusqu'à ${E.pincementMaxK} K).`}`);
+    ligne(cls, `<b>Pincement : ${r1(pin)} K</b> (côté ${d1 < d2 ? `entrée du fluide chaud (${nc(chaud)})` : `sortie du fluide chaud (${nc(chaud)})`})${pin < E.pincementMinK ? `<br>Très faible (seuil indicatif ${E.pincementMinK} K) : possible avec un échangeur largement dimensionné, ou sonde décalée. À vérifier.` : pin > E.pincementMaxK ? `<br>Vigilance : au-dessus de ${E.pincementMaxK} K (règle CTA). À comparer à la valeur de conception ; pourrait indiquer un encrassement, de l'air, un échangeur petit pour la puissance, un raccordement en co-courant ou une sonde décalée.` : `<br>En ordre (règle CTA : jusqu'à ${E.pincementMaxK} K).`}`);
     const dtlm = Math.abs(d1 - d2) < 0.01 ? d1 : (d1 - d2) / Math.log(d1 / d2), pm = (ra.p + rb.p) / 2;
-    out.push(`<div class="calc">DTLM ${r1(dtlm)} K · UA ≈ ${r2(pm / dtlm)} kW/K (à comparer d'une visite à l'autre : une baisse pourrait indiquer un encrassement).</div>`);
+    out.push(`<div class="calc">DTLM ${r1(dtlm)} K · UA ≈ ${r2(pm / dtlm)} kW/K (à comparer d'une visite à l'autre, à débits et charge comparables : une baisse pourrait indiquer un encrassement).</div>`);
   }
   const ps = [...conseils(ra, 'primaire', S.calc.a.fluide), ...conseils(rb, 'secondaire', S.calc.b.fluide)];
   if (d1 > 0 && d2 > 0) {
     if (ecart > E.ecartBilanPct) {
-      const susp = [ra, rb].filter(r => r.dT > E.dTMaxK || r.dT < E.dTMinK).map(nc);
-      ps.push(`Puissances différentes : ${susp.length === 1 ? `le côté ${susp[0]} pourrait être en cause (ΔT hors plage). ` : ''}Hypothèses : débit réel différent, sonde mal placée ou mal isolée, concentration du glycol différente, by-pass qui mélange les circuits. À vérifier : débit réel (compteur, ΔP de l'échangeur ou de la pompe sur sa courbe), sondes, concentration.`);
+      const gly = [S.calc.a.fluide, S.calc.b.fluide].some(f => f !== 'eau'), pt = ra.dT <= rb.dT ? ra : rb, errPct = Math.round(50 / pt.dT);
+      ps.push(`Puissances différentes. Hypothèses : imprécision de mesure (côté ${nc(pt)}, ΔT ${r1(pt.dT)} K : une erreur de sonde de 0,5 K y fausse déjà la puissance de ${errPct} %), débit réel différent de la valeur saisie, sonde mal placée ou mal isolée, ${gly ? 'concentration du glycol différente de celle saisie, ' : ''}by-pass ou V3V qui mélange les circuits entre l'échangeur et les points de mesure. À vérifier : débit réel (compteur, ΔP de l'échangeur ou de la pompe sur sa courbe), sondes${gly ? ', concentration' : ''}.`);
     }
-    if (pin > E.pincementMaxK) ps.push([ra, rb].some(r => r.dT > E.dTMaxK) ? 'Pincement élevé avec un ΔT élevé : hypothèse la plus probable, un débit trop faible.' : 'Pincement élevé avec des ΔT normaux : hypothèses, encrassement ou air dans l\'échangeur. À vérifier : perte de charge, purge ; un nettoyage pourrait être nécessaire.');
+    if (pin > E.pincementMaxK) ps.push('Pincement élevé : à puissance égale, l\'échangeur échange moins bien que prévu. Hypothèses : encrassement, air, échangeur petit pour la puissance, raccordement en co-courant (entrée et sortie inversées d\'un côté), glycol froid et donc visqueux, ou sonde décalée (le pincement est la différence entre deux sondes). Un ΔT élevé ou un débit faible ne l\'expliquent pas : ils resserrent plutôt le pincement, même en tenant compte de la baisse d\'échange due au débit. À vérifier : sens de raccordement, sondes, perte de charge, purge ; un nettoyage pourrait être nécessaire.');
   }
   return h + out.join('') + conseilsHtml(ps);
 }
@@ -708,7 +710,7 @@ function resCalcul(r, c) {
   h += `ΔT ${r1(r.dT)} K · puissance ${r1(r.p)} kW<br>Débit ${r2(r.q)} m³/h = ${r1(r.q * 1000 / 60)} l/min = ${r2(r.q / 3.6)} l/s = ${Math.round(r.q * r.pr.rho)} kg/h<br>
   <span class="small">ρ ${r1(r.pr.rho)} kg/m³ · cp ${r2(r.pr.cp)} kJ/kg·K à ${r1((r.te + r.ts) / 2)} °C</span></div>`;
   if (r.ecart != null && num(c.p) != null) { const d = Math.abs(r.ecart - num(c.p)) / Math.max(r.ecart, 0.001) * 100; h += `<div class="${d > 10 ? 'alert' : 'calc'}">Les 4 valeurs sont saisies : d'après les températures et le débit, la puissance est de ${r1(r.ecart)} kW (écart ${Math.round(d)} % avec la valeur saisie).</div>`; }
-  if (r.k !== 'te' && r.k !== 'ts' && r.sensMesure !== c.sens && r.dT >= 0.05) h += `<div class="alert">D'après les températures, le fluide semble ${r.sensMesure === 'chauffe' ? 'réchauffé' : 'refroidi'} : entrée et sortie peut-être inversées. À vérifier.</div>`;
+  if (r.k !== 'te' && r.k !== 'ts' && r.sensMesure !== c.sens && r.dT >= 0.05) h += `<div class="alert">D'après les températures, le fluide semble ${r.sensMesure === 'chauffe' ? 'réchauffé' : 'refroidi'}, ce qui ne correspond pas au choix ci-dessus. Hypothèses : entrée et sortie inversées, ou mauvais choix « Refroidi / Réchauffé ». À vérifier.</div>`;
   if (S.calc?.mode !== '2') h += conseilsHtml(conseils(r, '', c.fluide));
   return h;
 }
