@@ -1335,13 +1335,14 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
   const COLS = [
     // id, en-tête court, unité / précision, type : t = texte, n = mesure (valeur ou « n.a. »), c = constat (ok / n.a.)
     ['rep', 'Repère', 'n° / groupe', 't'],
-    ['desc', 'Lieu et description des travaux', 'quoi ? où ?', 't'],
-    ['type', 'Organe de protection : type', 'B, C, D…', 't'],
-    ['inA', 'Organe de protection : IN', 'A', 'n'],
-    ['therm', 'Réglage thermique (moteur)', 'IN [A]', 'n'],
+    ['desc', 'Lieu et description des travaux ou de l\'installation (désignation)', 'quoi ? où ?', 't'],
+    ['type', 'Organe de protection : type / caractéristique', 'ex. LS, fusible', 't'],
+    ['carac', 'Organe de protection : caractéristique', 'B, C, D', 't'],
+    ['inA', 'Organe de protection : protection magnétique, IN', 'A', 'n'],
+    ['therm', 'Organe de protection : protection thermique, IN', 'A', 'n'],
     ['vis', 'Examen visuel', 'ok / n.a.', 'c'],
     ['fonc', 'Essais fonctionnels', 'ok / n.a.', 'c'],
-    ['rpe', 'Conducteur PE : RPE / RLOW', 'Ω', 'n'],
+    ['rpe', 'Conducteur PE : RPE / RLOW', 'Ω ou ok', 'pe'],
     ['riso', 'Résistance d\'isolement Riso', 'MΩ', 'n'],
     ['idiff', 'IDiff / Ifuite', 'mA', 'n'],
     ['iccPE', 'Icc L-PE fin', 'A', 'n'],
@@ -1355,19 +1356,19 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
   const ENTREPRISE = 'CTA AG'; // toujours (Yann, 22.12.2026)
   const ENTETE = [
     ['porteur', 'Porteur de l\'autorisation (nom, prénom)'],
-    ['objet', 'Objet (adresse, emplacement)'], ['periode', 'Date ou période des travaux'],
+    ['empl', 'Emplacement / partie concernée (ex. toiture, local technique)'], ['periode', 'Date ou période des travaux'],
     ['instr', 'Instruments de mesure utilisés (marque, type, n°)'],
   ];
   const MEMO = ['instr']; // repris d'un protocole à l'autre sur cet appareil
   const memo = () => { try { return JSON.parse(localStorage.getItem('cta-oibt-memo') || '{}'); } catch (e) { return {}; } };
-  const okVal = (c, v) => { v = String(v ?? '').trim(); return c[3] === 't' ? !!v : c[3] === 'c' ? v === 'ok' || v === 'n.a.' : /^n\.?a\.?$/i.test(v) || num(v.replace(/^[<>≥≤]\s*/, '')) != null; }; // « >500 » accepté (affichage des testeurs)
+  const okVal = (c, v) => { v = String(v ?? '').trim(); if (c[3] === 'pe' && /^ok$/i.test(v)) return true; return c[3] === 't' ? !!v : c[3] === 'c' ? v === 'ok' || v === 'n.a.' : /^n\.?a\.?$/i.test(v) || num(v.replace(/^[<>≥≤]\s*/, '')) != null; }; // « >500 » accepté (affichage des testeurs)
 
   window.oibtCur = function () {
     const d = S.dossier; if (!d) return null;
     if (!d.oibtCur) {
       const m = d.machine, mm = memo();
       d.oibtCur = { type: '', porteur: '', instr: mm.instr || '',
-        objet: [m.adresse, m.objet].filter(Boolean).join(' · '), periode: fmtDate(new Date().toISOString().slice(0, 10)), date: new Date().toISOString().slice(0, 10),
+        empl: m.objet || '', periode: fmtDate(new Date().toISOString().slice(0, 10)), date: new Date().toISOString().slice(0, 10),
         lignes: [{}], nomSig: mm.porteur || '' };
     }
     return d.oibtCur;
@@ -1390,6 +1391,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
     <p class="small muted">N° ASS ${esc(m.ass || '–')} · ${esc(m.clientFinal || m.client || '')}</p>
     <label class="f">Type de contrôle</label><div class="seg">${[['initiale', 'Vérification initiale'], ['reparation', 'Essais après réparation']].map(([k, l]) => `<button class="x${o.type === k ? ' on' : ''}" data-obt="${k}">${l}</button>`).join('')}</div>`;
     if (S.dossier.oibtSeul) for (const [id, t] of [['ass', 'N° ASS'], ['clientFinal', 'Client final'], ['adresse', 'Adresse de l\'installation']]) h += `<label class="f" for="obm_${id}">${t}</label><input id="obm_${id}" data-obm="${id}" data-req="txt" value="${esc(m[id] ?? '')}">`;
+    if (!S.dossier.oibtSeul) h += `<p class="small muted">Adresse de l'installation (dossier machine) : ${esc(m.adresse || '–')}</p>`;
     for (const [id, t] of ENTETE) h += `<label class="f" for="ob_${id}">${t}</label><input id="ob_${id}" data-ob="${id}" data-req="txt" value="${esc(o[id] ?? '')}">`;
     o.lignes.forEach((l, i) => {
       h += `<div class="card"><h3>Ligne ${i + 1}</h3>`;
@@ -1397,7 +1399,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
         const id = `ol_${i}_${c[0]}`, v = l[c[0]] ?? '';
         h += `<label class="f" for="${id}">${c[1]} <small>(${c[2]})</small></label>`;
         h += c[3] === 'c' ? `<select id="${id}" data-ol="${i}.${c[0]}" data-req="txt"><option value="">Choisir…</option>${['ok', 'n.a.'].map(x => `<option${v === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`
-          : `<input id="${id}" data-ol="${i}.${c[0]}" data-req="txt" value="${esc(v)}" ${c[3] === 'n' ? 'inputmode="decimal" placeholder="valeur, >valeur ou n.a."' : ''}>`;
+          : `<input id="${id}" data-ol="${i}.${c[0]}" data-req="txt" value="${esc(v)}" ${c[3] === 'n' ? 'inputmode="decimal" placeholder="valeur, >valeur ou n.a."' : c[3] === 'pe' ? 'placeholder="valeur, ok ou n.a."' : ''}>`;
       }
       if (o.lignes.length > 1) h += `<button class="del" data-a="obDel" data-i="${i}" style="margin-top:8px">🗑 Supprimer la ligne</button>`;
       h += `</div>`;
@@ -1410,23 +1412,48 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
     <p class="small muted">Base : OIBT (RS 734.27, état le 31.10.2025) art. 15 (autorisation de raccordement) et art. 25 (annonce préalable au gestionnaire de réseau, première vérification ou contrôle, procès-verbal signé et conservé, liste des travaux, remise au propriétaire) ; contenu des mesures selon la directive ESTI sur l'examen art. 15 (01.07.2024, état 01.03.2025) et SN 411000 (NIBT) ; mise en page selon le modèle « Liste des travaux effectués » de l'ESTI.</p>`;
     app.innerHTML = h; couleurs(); initSig(o, majMiss);
   };
+  // Document : formulaire d'origine en fond (assets/oibt-fond.png), valeurs placées en mm. 7 lignes par page.
+  const COLX = { rep: [8.04, 23.71], desc: [23.71, 101.6], type: [101.6, 117.18], mt: [117.18, 132.76], vf: [132.76, 148.34], rpe: [148.34, 163.91], riso: [163.91, 179.49], idiff: [179.49, 195.07], iccPE: [195.07, 210.65], iccN: [210.65, 226.23], ddr: [226.23, 241.81], t: [241.81, 257.39], cu: [257.39, 272.97], par: [272.97, 288.46] };
+  const ROWY = [70.53, 81.53, 92.37, 103.38, 114.22, 125.22, 136.06, 147.07];
+  const box = (x0, y0, x1, y1, txt, cls = '') => `<div class="obv ${cls}" style="left:${x0}mm;top:${y0}mm;width:${x1 - x0}mm;height:${y1 - y0}mm"><span>${txt}</span></div>`;
+  const croix = (cx, cy) => box(cx - 2.5, cy - 2.5, cx + 2.5, cy + 2.5, '✕', 'x');
+  const chk = (v, cy) => v === 'ok' ? croix(140.55, cy) : v ? box(142.9, cy - 2.5, 148.2, cy + 2.5, esc(v), 'na') : '';
   window.vOibtDoc = function () {
     const o = oibtCur(), m = S.dossier.machine, miss = oibtManque(o), x = v => esc(v ?? '');
-    const cb = on => `<span class="obcb">${on ? '☒' : '☐'}</span>`;
+    const pages = []; for (let i = 0; i < o.lignes.length; i += 7) pages.push(o.lignes.slice(i, i + 7));
+    const objet = [m.adresse, o.empl ?? o.objet, o.periode].filter(Boolean).map(x).join(' · ');
     let h = miss.length ? `<div class="alert noprint">Protocole incomplet : ${miss.length} élément(s) à remplir. Brouillon seulement.</div>` : '';
-    h += `<div class="doc oibt"><div class="hd"><img class="logo" src="assets/logo.jpg" alt="CTA"><div style="flex:1"><div class="titreDoc OIBT">LISTE DES TRAVAUX EFFECTUÉS / PROCÈS-VERBAL DE LA PREMIÈRE VÉRIFICATION POUR LE PORTEUR DE L'AUTORISATION</div></div><div style="text-align:right">N° ASS <b>${x(m.ass)}</b><br>${x(m.clientFinal)}</div></div>
-    <table class="obh"><tr><td>Vérification initiale ${cb(o.type === 'initiale')} &nbsp; Essais après réparation ${cb(o.type === 'reparation')}</td><th>Entreprise</th><td>${ENTREPRISE}</td></tr>
-    <tr><th>Objet / Période</th><td>${x(o.objet)} · ${x(o.periode)}</td><th>Porteur de l'autorisation</th><td>${x(o.porteur)}</td></tr>
-    <tr><th>Instruments de mesure utilisés</th><td>${x(o.instr)}</td><th>N° d'installation (n° ASS)</th><td>${x(m.ass)}</td></tr></table>
-    <table class="obt"><tr><th colspan="2">Installations</th><th colspan="5">Organe de protection et contrôles</th><th colspan="9">Mesures</th><th>U</th></tr>
-    <tr>${COLS.map(c => `<th>${esc(c[1])}<br><small>${esc(c[2])}</small></th>`).join('')}</tr>
-    ${o.lignes.map(l => `<tr>${COLS.map(c => `<td>${x(l[c[0]])}</td>`).join('')}</tr>`).join('')}</table>
-    <table class="obf"><tr><th>Exécuteur des travaux d'installation<br><small>Contrôle des travaux effectués (OIBT art. 25)</small></th><th>Type d'autorisation d'installer limitée</th><th>Organe de contrôle<br><small>Contrôles techniques (OIBT art. 32) / rapports périodiques (OIBT art. 36)</small></th></tr>
-    <tr><td>Nom : ${x(o.porteur)}<br>Date : ${fmtDate(o.date)}<br>Signature : ${o.sig ? `<img src="${o.sig}" alt="Signature" style="height:40px;vertical-align:middle">` : ''}</td><td>${cb(false)} Art. 13 Installations propres à l'entreprise<br>${cb(false)} Art. 14 Installations spéciales<br>${cb(true)} Art. 15 Autorisation de raccordement<br>${cb(false)} 14.4 / 15.4 Maintenance et réparation sans autorisation</td><td>Entreprise / timbre / nom<br><br>Date / signature :</td></tr></table>
-    <p class="small">Procès-verbal signé par le porteur et conservé à l'attention des organes de contrôle ; remis au propriétaire de l'installation (OIBT art. 25 al. 2 à 4). Mesures et constats saisis par le porteur de l'autorisation.</p></div>`;
+    h += `<div class="obdoc">` + pages.map((L, p) => {
+      let g = `<div class="obpage"><img class="obfond" src="assets/oibt-fond.png" alt="">`;
+      if (o.type === 'initiale') g += croix(41.5, 21.7); if (o.type === 'reparation') g += croix(104.5, 21.7);
+      g += box(187.6, 19.5, 288.5, 23.8, 'CTA AG', 'l') + box(187.6, 26.5, 288.5, 30.8, x(o.porteur), 'l') + box(187.6, 33.4, 288.5, 37.7, x(m.ass), 'l') + box(187.6, 40.4, 288.5, 44.7, `${p + 1} / ${pages.length}`, 'l');
+      g += box(62.9, 30.5, 140.3, 37.7, objet, 'l b') + box(62.9, 38.4, 140.3, 44.7, x(o.instr), 'l b');
+      L.forEach((l, i) => {
+        const y0 = ROWY[i], y1 = ROWY[i + 1], ym = (y0 + y1) / 2, plein = (k, v, c = '') => box(COLX[k][0], y0, COLX[k][1], y1, x(v), c);
+        const haut = (k, v) => box(COLX[k][0], y0, COLX[k][1], ym, x(v)), bas = (k, v) => box(COLX[k][0], ym, COLX[k][1], y1, x(v));
+        g += plein('rep', l.rep) + plein('desc', l.desc, 'l d') + haut('type', l.type) + bas('type', l.carac) + haut('mt', l.inA) + bas('mt', l.therm);
+        g += chk(l.vis, (y0 + ym) / 2) + chk(l.fonc, (ym + y1) / 2);
+        g += plein('rpe', l.rpe) + plein('riso', l.riso) + plein('idiff', l.idiff) + plein('iccPE', l.iccPE) + plein('iccN', l.iccN);
+        g += haut('ddr', l.ddrIn) + bas('ddr', l.idn) + plein('t', l.t) + haut('cu', l.champ) + bas('cu', l.u);
+        g += box(COLX.par[0], y0, COLX.par[1], ym, `${x(initiales(o.porteur).replace(/ /g, ''))} ${fmtDate(o.date).replace(/\.(\d{2})(\d{2})$/, '.$2')}`, 'p');
+      });
+      g += croix(106.0, 172.6) + box(9.5, 175, 98, 180.5, x(o.porteur), 'l');
+      g += box(32, 184.8, 52, 189, fmtDate(o.date), 'l');
+      if (o.sig) g += `<img class="obsig" src="${o.sig}" alt="Signature" style="left:54mm;top:181mm;height:8mm;max-width:44mm">`;
+      return g + `</div>`;
+    }).join('') + `</div>`;
     h += `<div class="nav"><button data-a="oibt">Modifier</button><button class="go" data-a="obPrint">Générer le PDF</button></div>`;
     app.innerHTML = h;
+    // Texte trop long : on réduit la police jusqu'à 5 pt ; au-delà, on prévient (rien n'est coupé en silence)
+    const trop = [];
+    app.querySelectorAll('.obv').forEach(e => { let f = parseFloat(getComputedStyle(e).fontSize); const sp = e.firstChild;
+      while ((sp.scrollHeight > e.clientHeight + 0.5 || sp.scrollWidth > e.clientWidth + 0.5) && f > 6.7) { f -= 0.4; e.style.fontSize = f + 'px'; e.style.lineHeight = '1.05'; }
+      if (sp.scrollHeight > e.clientHeight + 0.5 || sp.scrollWidth > e.clientWidth + 0.5) trop.push(e.textContent.slice(0, 40)); });
+    if (trop.length) app.insertAdjacentHTML('afterbegin', `<div class="alert noprint">Texte trop long pour sa case, même en petits caractères : ${trop.map(t => `« ${esc(t)}… »`).join(', ')}. Raccourcis-le (bouton Modifier).</div>`);
+    const fit = () => { const w = app.querySelector('.obdoc')?.clientWidth || app.clientWidth, px = 297 * 96 / 25.4; app.querySelectorAll('.obpage').forEach(e => { e.style.zoom = Math.min(1, w / px); }); };
+    fit(); addEventListener('resize', fit, { once: true });
   };
+  const initiales = n => String(n || '').trim().split(/[\s-]+/).filter(Boolean).map(w => w[0].toUpperCase() + '.').join(' ');
   window.nomOibt = o => `${String(o.date).replace(/-/g, '').slice(2)}_ASS_${partNom(S.dossier.machine.ass, 'sans-numero')}_${partNom(S.dossier.machine.clientFinal, 'client-final')}_Prot-OIBT`;
   window.oibtMemo = function (o) { const mm = memo(); for (const k of MEMO) if (o[k]) mm[k] = o[k]; try { localStorage.setItem('cta-oibt-memo', JSON.stringify(mm)); } catch (e) {} };
 })();
