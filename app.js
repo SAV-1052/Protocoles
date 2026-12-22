@@ -1306,9 +1306,6 @@ $('#fileIn').addEventListener('change', e => {
   e.target.value = '';
 });
 $('#homeBtn').onclick = () => { S.view = 'home'; S.voir = null; save(); render(); scrollTo(0, 0); };
-const outil = v => () => { if (!['fiches', 'fiche', 'calcul'].includes(S.view)) S.retour = S.view; S.view = v; save(); render(); scrollTo(0, 0); };
-$('#secuBtn').onclick = outil('fiches');
-$('#calcBtn').onclick = outil('calcul');
 
 function render() {
   if (!S.dossier && !['home', 'source', 'fiches', 'fiche', 'calcul'].includes(S.view)) S.view = 'home';
