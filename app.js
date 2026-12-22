@@ -102,8 +102,9 @@ function echangeurs(c) {
 function machineFields(m) {
   const c = ctx(), F = [], g = t => F.push({ g: t }), f = o => F.push(o);
   g('Client et site');
-  f({ id: 'ass', t: 'N° ASS' });
-  f({ id: 'client', t: 'Client / installateur' });
+  f({ id: 'ass', t: 'N° ASS', note: 'avec le n° de machine, ex. 351078.01' });
+  f({ id: 'client', t: 'Client CTA (en général l\'installateur)' });
+  f({ id: 'clientFinal', t: 'Client final (propriétaire ou exploitant)', note: 'repris dans le nom des fichiers' });
   f({ id: 'adresse', t: "Adresse de l'installation" });
   f({ id: 'objet', t: 'Emplacement exact de la machine (ex. toiture bâtiment B)' });
   f({ id: 'acces', t: 'Accès à la machine (clé, code, échelle, nacelle…)' });
@@ -446,7 +447,7 @@ function tabResume(t) {
   let etat = 'Dossier ouvert, pas d\'intervention en cours';
   if (t.cur?.corr) etat = `Correction du protocole du ${fmtDate(t.cur.date)} en cours`;
   else if (t.cur) { const keep = S.act; S.act = t.id; const n = sections().reduce((a, x) => a + manquants(x).length, 0); S.act = keep; etat = `${typeLib(t.cur.type)} en cours · ${n ? n + ' champ(s) à remplir' : 'prête à générer'}`; }
-  return { titre: `N° ASS ${m.ass || '–'}${m.client ? ' · ' + m.client : ''}`, sous: `${[m.marque, m.modele].filter(Boolean).join(' ')}${m.objet ? ' · ' + m.objet : ''}`, etat };
+  return { titre: `N° ASS ${m.ass || '–'}${m.clientFinal || m.client ? ' · ' + (m.clientFinal || m.client) : ''}`, sous: `${[m.marque, m.modele].filter(Boolean).join(' ')}${m.objet ? ' · ' + m.objet : ''}`, etat };
 }
 function vHome() {
   S.voir = null;
@@ -465,13 +466,13 @@ function vHome() {
     }
     h += `<p class="small muted">Tout reste en mémoire sur cet appareil, même sans réseau. Enregistre chaque dossier sur SharePoint dès que possible.</p>`;
   }
-  h += `<h2>Outils</h2><div class="outils"><button class="btn" data-a="oFiches"><b>⚠️ Sécurité</b><small>Fiches courtes et sourcées</small></button><button class="btn" data-a="oCalcul"><b>🧮 Calcul d'échangeur</b><small>Puissance, débit, températures</small></button></div>`;
+  h += `<h2>Outils</h2><div class="outils"><button class="btn" data-a="oFiches"><b>⚠️ Sécurité</b><small>Fiches courtes et sourcées</small></button><button class="btn" data-a="oCalcul"><b>🧮 Calcul d'échangeur</b><small>Puissance, débit, températures, échangeur ECS</small></button></div>`;
   h += `<button class="btn" data-a="exemple"><b>Charger un exemple</b><small>PAC air-eau R290, pour essayer l'outil</small></button>`;
   app.innerHTML = h;
 }
 function vDossier() {
   const d = S.dossier, m = d.machine;
-  let h = `<h1>Dossier n° ASS ${esc(m.ass || '–')}</h1><div class="card"><div class="muted">${esc(m.client || '')} · ${esc(m.marque || '')} ${esc(m.modele || '')} · ${esc(fluide()?.nom || '')}</div>`;
+  let h = `<h1>Dossier n° ASS ${esc(m.ass || '–')}</h1><div class="card"><div class="muted">${esc(m.clientFinal || '')}${m.client ? ' (client CTA : ' + esc(m.client) + ')' : ''} · ${esc(m.marque || '')} ${esc(m.modele || '')} · ${esc(fluide()?.nom || '')}</div>`;
   h += d.interventions.length ? `<div class="small" style="margin-top:8px">${d.interventions.map((x, k) => `${fmtDate(x.date)} · ${typeLib(x.type)} · ${esc(x.verdict)}${x.corrige ? ` · corrigé le ${fmtDate(x.corrige.date)}` : ''} <button class="lnk" data-a="voir" data-k="${k}">voir</button>`).join('<br>')}</div>` : `<div class="small" style="margin-top:8px">Aucune intervention enregistrée.</div>`;
   h += `</div>`;
   h += S.cur ? `<button class="btn main" data-a="reprendre"><b>Reprendre l'intervention en cours</b><small>${typeLib(S.cur.type)} · ${fmtDate(S.cur.date)} · ${esc(S.cur.technicien)}</small></button>`
@@ -546,6 +547,7 @@ function calculEch(c) {
 function etatCalc() {
   let c = S.calc;
   if (!c || !c.a) { const old = c || {}; c = S.calc = { mode: '1', a: { fluide: old.fluide || 'eau', sens: old.sens || 'refroidit', conc: old.conc, te: old.te, ts: old.ts, q: old.q, p: old.p, cp: old.cp, rho: old.rho }, b: { fluide: 'eau', sens: 'chauffe' } }; }
+  c.ecs ||= {};
   return c;
 }
 const NOMS_COTE = { a: 'Primaire', b: 'Secondaire' };
@@ -560,15 +562,99 @@ function coteHtml(k, c, r, deux) {
   return h + `<div id="cxRes_${k}">${resCalcul(r, c)}</div>`;
 }
 function vCalcul() {
-  const C = etatCalc(), deux = C.mode === '2', ra = calculEch(C.a), rb = deux ? calculEch(C.b) : null;
+  const C = etatCalc();
+  if (C.mode === 'ecs') return vEcs(C);
+  const deux = C.mode === '2', ra = calculEch(C.a), rb = deux ? calculEch(C.b) : null;
   let h = `<h1>Calcul d'échangeur</h1>
-  <div class="seg">${[['1', 'Un côté'], ['2', 'Primaire + secondaire']].map(([m, l]) => `<button class="x${C.mode === m ? ' on' : ''}" data-cxm="${m}">${l}</button>`).join('')}</div>
+  <div class="seg">${[['1', 'Un côté'], ['2', 'Primaire + secondaire'], ['ecs', 'Échangeur ECS']].map(([m, l]) => `<button class="x${C.mode === m ? ' on' : ''}" data-cxm="${m}">${l}</button>`).join('')}</div>
   <p class="lead">${deux ? 'Pour chaque côté, remplis trois des quatre valeurs : l\'outil calcule la quatrième, compare les deux côtés et contrôle le pincement.' : 'Remplis trois des quatre valeurs (températures, débit, puissance) : l\'outil calcule celle qui manque.'}</p>`;
   h += coteHtml('a', C.a, ra, deux);
   if (deux) h += coteHtml('b', C.b, rb, true) + `<h2>Analyse de l'échangeur</h2><div id="cxBilan">${bilanHtml(ra, rb)}</div>`;
   h += `<div class="nav"><button data-a="cxVider">Tout effacer</button><button data-a="retour">Retour</button></div>
   <p class="small muted">P = débit × ρ × cp × ΔT. Propriétés prises à la température moyenne. Sources : tables de l'eau (IAPWS) ; glycols : fiches techniques Dow DOWFROST (propylène) et DOWTHERM SR-1 (éthylène), 30, 40 et 50 % en volume, interpolé avec l'eau en dessous de 30 %. Pour un autre produit, sa fiche technique fait foi.${deux ? ' Pincement et DTLM calculés pour un échangeur à contre-courant (cas des échangeurs à plaques usuels). ΔT usuel 3 à 8 K (indicatif) ; pincement : jusqu\'à 3 K en ordre, au-dessus vigilance (règle CTA) ; écart entre les deux côtés > 10 % : seuil indicatif. Réglables dans config/regles.js ; la valeur de conception du fabricant fait foi.' : ''}</p>`;
   app.innerHTML = h;
+}
+// Échangeur ECS : le point de sélection donne l'UA ; on estime jusqu'à quelle température de boiler
+// l'échangeur transmet encore la puissance de la machine (contre-courant, UA et débits constants).
+// Champs selon le type d'échangeur et la source du point connu
+function champsEcs(e) {
+  const pl = (e.type || 'plaques') === 'plaques', src = srcEcs(e), L = [];
+  if (src === 'reference') {
+    L.push(pl ? ['tsel', 'Température du boiler pour laquelle l\'échangeur a été choisi', '°C, souvent 40'] : ['surf', 'Surface du serpentin', 'm², fiche du boiler']);
+    L.push(['dtp', 'ΔT primaire (côté machine) en charge ECS', 'K, mesuré ou fiche de la machine']);
+    if (pl) L.push(['dts', 'ΔT secondaire (côté boiler)', 'K, mesuré ou réglage de la pompe de charge']);
+  }
+  else {
+    L.push(['p', 'Puissance transmise', 'kW'], ['pe', 'Primaire (côté machine) : entrée', '°C'], ['ps', 'Primaire (côté machine) : sortie', '°C']);
+    if (pl) L.push(['se', 'Secondaire (côté boiler) : entrée', '°C'], ['ss', 'Secondaire (côté boiler) : sortie', '°C']);
+    else L.push(['tbm', 'Température du boiler au moment de la mesure', '°C']);
+  }
+  return [...L, ['G', 'Machine et boiler', 'Fiche technique de la machine'], ['pm', 'Puissance de la machine en mode ECS', 'kW'], ['tmax', 'Température de départ maximale de la machine', '°C'], ['tb', 'Consigne du boiler visée', '°C']];
+}
+const srcEcs = e => { const pl = (e.type || 'plaques') === 'plaques', s = e.src || 'mesure'; return !pl && s === 'selection' ? 'mesure' : s; };
+const segE = (attr, cur, opts) => `<div class="seg">${opts.map(([m, l]) => `<button class="x${cur === m ? ' on' : ''}" data-${attr}="${m}">${l}</button>`).join('')}</div>`;
+function vEcs(C) {
+  const e = C.ecs, pl = (e.type || 'plaques') === 'plaques', src = srcEcs(e), RE = R.echangeurEcs;
+  let h = `<h1>Calcul d'échangeur</h1>
+  ${segE('cxm', C.mode, [['1', 'Un côté'], ['2', 'Primaire + secondaire'], ['ecs', 'Échangeur ECS']])}
+  <p class="lead">Un échangeur choisi pour un boiler à 40 °C peut devenir trop petit quand le boiler monte. L'outil estime jusqu'à quelle température de boiler l'échangeur transmet encore la puissance de la machine. Le résultat est une tendance.</p>
+  <h2>Type d'échangeur</h2>${segE('cxt', pl ? 'plaques' : 'serpentin', [['plaques', 'À plaques'], ['serpentin', 'Serpentin dans le boiler']])}
+  <h2>Point de départ du calcul</h2>${segE('cxe', src, pl ? [['mesure', 'Mesures sur site'], ['selection', 'Fiche ou plaque'], ['reference', 'Valeurs de référence']] : [['mesure', 'Mesures sur site'], ['reference', 'Valeurs de référence']])}
+  <p class="small muted">${src === 'mesure' ? `Relevés en charge ECS, machine en marche stable. Puissance : affichage de la machine, ou calcul avec l'onglet « Primaire + secondaire ». L'état réel de l'échangeur (encrassement) est pris en compte.` : src === 'selection' ? `Valeurs de la fiche de sélection ou de la plaque de l'échangeur (souvent sous l'isolant).` : pl ? `Sans données : on suppose un échangeur choisi au plus juste pour la température indiquée (pincement ${RE.plaques.pincementK} K, avec les ΔT que tu saisis). Tendance seulement.` : `Sans mesures : coefficient d'échange de référence ${RE.serpentin.uKwM2K} kW/m²·K avec le ΔT primaire que tu saisis. Ordre de grandeur seulement : le serpentin réel peut faire nettement mieux ou moins bien.`}</p>`;
+  for (const f of champsEcs(e)) {
+    if (f[0] === 'G') { h += `<h2>${f[1]}</h2><p class="small muted">${f[2]}</p>`; continue; }
+    const [id, t, u] = f;
+    h += `<label class="f" for="cx_ecs_${id}">${t} <small>(${u})</small></label><input id="cx_ecs_${id}" data-cx="ecs.${id}" inputmode="decimal" value="${esc(e[id] ?? '')}" placeholder="à saisir">`;
+  }
+  h += `<h2>Estimation</h2><div id="cxEcs">${ecsHtml(e)}</div>
+  <div class="nav"><button data-a="cxVider">Tout effacer</button><button data-a="retour">Retour</button></div>
+  <p class="small muted">Estimation, pas une sélection : UA et débits supposés constants, puissance de la machine supposée constante. ${pl ? 'Échangeur à contre-courant, eau du boiler entrant à la température du boiler (charge par le bas).' : 'Eau du boiler supposée à température uniforme autour du serpentin.'} Valeurs de référence : ordres de grandeur indicatifs, sans source normative, réglables dans config/regles.js. La sélection du fabricant et la fiche de la machine font foi.</p>`;
+  app.innerHTML = h;
+}
+function calculEcs(e) {
+  const pl = (e.type || 'plaques') === 'plaques', src = srcEcs(e), RE = R.echangeurEcs, v = {};
+  for (const [k] of champsEcs(e).filter(f => f[0] !== 'G')) { v[k] = num(e[k]); if (v[k] == null) return { err: 'Complète toutes les valeurs pour lancer l\'estimation.' }; }
+  if (v.pm <= 0 || (v.p != null && v.p <= 0) || (v.surf != null && v.surf <= 0)) return { err: 'Les puissances et la surface doivent être positives.' };
+  if (src === 'reference' && pl) { const d = RE.plaques; const ps = v.tsel + d.pincementK + Math.max(0, v.dts - v.dtp); Object.assign(v, { p: v.pm, se: v.tsel, ss: v.tsel + v.dts, ps, pe: ps + v.dtp }); }
+  if (src === 'reference' && (v.dtp <= 0 || (pl && v.dts <= 0))) return { err: 'Les ΔT doivent être positifs.' };
+  let c1, c2 = Infinity, ua;
+  if (pl || src === 'mesure') {
+    if (v.pe <= v.ps) return { err: 'Primaire : l\'entrée doit être plus chaude que la sortie (le fluide de la machine est refroidi). À vérifier.' };
+    c1 = v.p / (v.pe - v.ps);
+  }
+  if (pl) {
+    if (v.ss <= v.se) return { err: 'Secondaire : la sortie doit être plus chaude que l\'entrée (l\'eau du boiler est réchauffée). À vérifier.' };
+    c2 = v.p / (v.ss - v.se);
+    var d1 = v.pe - v.ss, d2 = v.ps - v.se;
+  } else if (src === 'mesure') { var d1 = v.pe - v.tbm, d2 = v.ps - v.tbm; }
+  if (d1 != null) {
+    if (d1 <= 0 || d2 <= 0) return { err: 'Croisement de températures dans le point connu : ce n\'est pas possible. Hypothèses : une valeur mal recopiée, une sonde décalée. À vérifier.' };
+    ua = v.p / (Math.abs(d1 - d2) < 0.01 ? d1 : (d1 - d2) / Math.log(d1 / d2));
+  } else { c1 = v.pm / v.dtp; ua = RE.serpentin.uKwM2K * v.surf; }
+  const cmin = Math.min(c1, c2), cr = cmin / Math.max(c1, c2), ntu = ua / cmin;
+  const eps = cr < 1e-6 ? 1 - Math.exp(-ntu) : Math.abs(1 - cr) < 1e-3 ? ntu / (1 + ntu) : (1 - Math.exp(-ntu * (1 - cr))) / (1 - cr * Math.exp(-ntu * (1 - cr)));
+  const k = eps * cmin;
+  return { ...v, pl, c1, c2, ua, eps, k, tLim: v.tmax - v.pm / k, pCible: Math.max(0, k * (v.tmax - v.tb)), tMin: pl ? Math.min(v.se, 40) : Math.min(v.tbm ?? 40, 40) };
+}
+function ecsHtml(e) {
+  const r = calculEcs(e);
+  if (r.err) return `<div class="calc">${esc(r.err)}</div>`;
+  const ok = r.tb <= r.tLim;
+  let h = `<div class="autoRes ${ok ? 'C' : 'W'}"><b>Température de boiler limite ≈ ${r1(r.tLim)} °C</b><br>`;
+  h += ok ? `Au-dessous, l'échangeur transmettrait les ${r1(r.pm)} kW de la machine avec un départ ≤ ${r1(r.tmax)} °C. La consigne de ${r1(r.tb)} °C serait atteignable (estimation).`
+    : `Hypothèse : l'échangeur pourrait être trop petit au-dessus d'environ ${r1(r.tLim)} °C. Avec le boiler à ${r1(r.tb)} °C et un départ de ${r1(r.tmax)} °C, il ne transmettrait ${r.pCible < 0.5 ? 'pratiquement plus rien' : `qu'environ ${r1(r.pCible)} kW sur ${r1(r.pm)} kW`}. La machine pourrait alors atteindre sa température de départ maximale (haute pression, modulation ou arrêt) avant que le boiler atteigne la consigne.`;
+  h += `</div>`;
+  const pts = [...new Set([r.tMin, 40, 45, 50, 55, 60, 65, r.tb].map(x => Math.round(x * 10) / 10))].filter(x => x >= r.tMin && x <= Math.max(r.tb, r.tMin)).sort((a, b) => a - b);
+  h += `<table class="cxtab"><tr><th>Boiler</th><th>Départ machine nécessaire</th><th>Retour machine</th><th>Avec départ max.</th></tr>${pts.map(tb => {
+    const dep = tb + r.pm / r.k, ret = dep - r.pm / r.c1, pmax = Math.max(0, r.k * (r.tmax - tb)), trop = dep > r.tmax + 0.05;
+    return `<tr${trop ? ' class="W"' : ''}><td>${r1(tb)} °C</td><td>${trop ? '⚠️ ' : ''}${r1(dep)} °C</td><td>${r1(ret)} °C</td><td>${r1(Math.min(pmax, r.pm))} kW</td></tr>`;
+  }).join('')}</table>`;
+  h += `<div class="calc">UA du point connu ≈ ${r2(r.ua)} kW/K · efficacité ${Math.round(r.eps * 100)} %. Débit primaire ≈ ${r2(r.c1 * 3600 / (998 * 4.18))} m³/h${r.pl ? `, secondaire ≈ ${r2(r.c2 * 3600 / (990 * 4.18))} m³/h` : ''} (si eau ; avec du glycol au primaire, le débit réel est un peu plus élevé).</div>`;
+  if (!ok) h += conseilsHtml([
+    r.pl ? 'Une sélection faite au point le plus défavorable (boiler à la consigne visée, départ maximal de la machine) pourrait donner un échangeur plus grand. À demander au fournisseur de l\'échangeur.' : 'La surface du serpentin pourrait être insuffisante pour cette machine. À comparer avec la surface recommandée par le fabricant de la machine.',
+    r.pl ? 'À vérifier sur site : débits réels des deux côtés, encrassement (calcaire côté eau chaude sanitaire), purge.' : 'À vérifier sur site : débit primaire, entartrage du serpentin, purge, position de la sonde du boiler.',
+    'Les derniers degrés pourraient être assurés par un autre moyen (appoint électrique, par exemple) : à étudier avec l\'installateur.']);
+  return h;
 }
 // Pistes à vérifier (indicatif, jamais un diagnostic)
 function conseils(r, nom, fl) {
@@ -653,7 +739,7 @@ function vMachine() {
 /* ---------- Rendu : démarrage ---------- */
 function vStart() {
   const t = L.techniciens;
-  app.innerHTML = `<h1>Nouvelle intervention</h1><p class="lead">N° ASS ${esc(S.dossier.machine.ass || 'à saisir sur place')}${S.dossier.machine.client ? ' · ' + esc(S.dossier.machine.client) : ''}</p>
+  app.innerHTML = `<h1>Nouvelle intervention</h1><p class="lead">N° ASS ${esc(S.dossier.machine.ass || 'à saisir sur place')}${S.dossier.machine.clientFinal ? ' · ' + esc(S.dossier.machine.clientFinal) : ''}</p>
   <label class="f">Type d'intervention</label>
   <div class="seg" id="typeSeg"><button class="x" data-t="MES">Mise en service</button><button class="x" data-t="ENT">Entretien</button></div>
   <label class="f" for="s_tech">Technicien</label>${t.length ? `<select id="s_tech"><option value="">Choisir…</option>${t.map(x => `<option>${esc(x)}</option>`).join('')}</select>` : `<input id="s_tech" autocomplete="name">`}
@@ -676,7 +762,7 @@ function vSommaire() {
   const all = sections();
   const tot = all.reduce((n, s) => n + manquants(s).length, 0);
   app.innerHTML = `<h1>Sommaire</h1>
-  <p class="lead">N° ASS ${esc(S.dossier.machine.ass)} · ${esc(S.dossier.machine.client)} · ${fmtDate(S.cur.date)} · ${esc(S.cur.technicien)}</p>
+  <p class="lead">N° ASS ${esc(S.dossier.machine.ass)} · ${esc(S.dossier.machine.clientFinal || S.dossier.machine.client)} · ${fmtDate(S.cur.date)} · ${esc(S.cur.technicien)}</p>
   <ol class="steps">${all.map(s => { const n = manquants(s).length; return `<li><button data-sec="${s.id}"><span>${esc(s.titre)}</span><span class="pill ${n ? 'todo' : 'ok'}">${n ? n + ' à remplir' : 'complet'}</span></button></li>`; }).join('')}</ol>
   <button class="btn ${tot ? '' : 'main'}" data-a="protocole"><b>Voir le protocole</b><small>${tot ? `${tot} champ(s) à remplir avant de pouvoir le générer` : 'Prêt à générer'}</small></button>`;
 }
@@ -728,7 +814,7 @@ function itemHtml(i, secu) {
 function respNom(k) {
   const m = S.dossier.machine, def = L.responsables.find(x => x[0] === k);
   if (!def) return k || '';
-  const nom = k === 'client' ? m.client : k === 'cta' ? '' : m['int_' + k];
+  const nom = k === 'client' ? m.clientFinal : k === 'cta' ? '' : m['int_' + k];
   return nom ? `${def[1]} : ${nom}` : def[1];
 }
 const respDe = (e) => respNom(e.r.resp || (e.i.p === 'm' ? 'cta' : 'inst'));
@@ -848,7 +934,8 @@ function protocoleHtml(cur) {
   const mes = cur.type === 'MES';
   const charges = c.charges.map((x, k) => `C${k + 1} : ${r1(x)} kg`).join(' · ');
   let h = `<div class="doc"><div class="hd"><img class="logo" src="assets/logo.jpg" alt="CTA"><div style="flex:1"><div class="titreDoc ${cur.type}">PROTOCOLE ${mes ? 'DE MISE EN SERVICE' : "DE SERVICE D'ENTRETIEN"}</div><div>${esc(R.textes.entete)}</div></div><div style="text-align:right">N° ASS <b>${esc(m.ass)}</b><br>${fmtDate(cur.date)}<br>${esc(cur.technicien)}${cur.corrige ? `<br><span class="small">Corrigé le ${fmtDate(cur.corrige.date)} par ${esc(cur.corrige.par)}</span>` : ''}</div></div>
-  <table><tr><th>Client</th><td>${esc(m.client)}</td><th>Adresse</th><td>${esc(m.adresse)}<br>${esc(m.objet)}</td></tr>
+  <table><tr><th>Client final</th><td>${esc(m.clientFinal)}</td><th>Client CTA</th><td>${esc(m.client)}</td></tr>
+  <tr><th>Adresse</th><td colspan="3">${esc(m.adresse)} · ${esc(m.objet)}</td></tr>
   <tr><th>Machine</th><td>${esc(m.marque)} ${esc(m.modele)} · ${esc(m.fonction)} · ${esc(m.type)}<br>Compresseur : ${esc(m.cprMarque === 'Autre' ? m.cprMarqueAutre : m.cprMarque)} ${esc(m.cprType === 'Autre' ? m.cprTypeAutre : m.cprType)}</td><th>N° de série</th><td>${esc(m.serie)}</td></tr>
   <tr><th>Réfrigérant</th><td>${esc(f?.nom)} (classe ${esc(f?.classe)}) · ${charges}${m.vignette ? ` · vignette ${esc(m.vignette)}` : ''}</td><th>Emplacement</th><td>${esc(L.emplacements.find(e => e.id === m.empl)?.nom)} · accès ${esc(m.accesCat)}</td></tr>
   <tr><th>Contact sur site</th><td>${esc(m.contactNom)} · ${esc(m.contactTel)}</td><th>Accès</th><td>${esc(m.acces)}</td></tr>
@@ -902,7 +989,15 @@ function vProtocole() {
 
 /* ---------- Actions ---------- */
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 3200); }
-function nomFichier() { const m = S.dossier.machine; return `Dossier_ASS_${(m.ass || 'sans-numero').replace(/[^\w-]+/g, '_')}.json`; }
+// Nomenclature CTA : AAMMJJ_ASS_<n° ASS.machine>_<client final>_Prot-MES | Prot-Entretien
+// Caractères refusés par SharePoint (" * : < > ? / \ | # %) et espaces remplacés par « - ».
+const partNom = (x, def) => (String(x || '').trim().replace(/["*:<>?/\\|#%\s]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || def);
+function nomProtocole(cur) {
+  const m = S.dossier.machine, d = String(cur.date || '').replace(/-/g, '').slice(2);
+  return `${d}_ASS_${partNom(m.ass, 'sans-numero')}_${partNom(m.clientFinal, 'client-final')}_Prot-${cur.type === 'MES' ? 'MES' : 'Entretien'}`;
+}
+// Dossier machine : un seul fichier par machine, sans date (il est remplacé à chaque visite)
+function nomFichier() { const m = S.dossier.machine; return `ASS_${partNom(m.ass, 'sans-numero')}_${partNom(m.clientFinal, 'client-final')}_Dossier.json`; }
 function exporter() {
   // Le fichier contient aussi l'intervention en cours (reprise possible sur un autre appareil)
   const txt = JSON.stringify(S.cur ? { ...S.dossier, enCours: S.cur } : S.dossier, null, 1), name = nomFichier();
@@ -922,7 +1017,7 @@ function dialog(html, copyTxt) {
 function nouveauDossier() { return { format: 'cta-dossier-machine', version: 2, cree: today(), machine: { nC: '1', nCpr: '1' }, interventions: [] }; }
 function exemple() {
   const d = nouveauDossier();
-  d.machine = { ass: '24-1187', client: 'Régie Exemple SA', adresse: 'Chemin de l\'Exemple 12, 1000 Lausanne', objet: 'Jardin, côté est du bâtiment', acces: 'Portail côté rue, code 1234',
+  d.machine = { ass: '351078.01', client: 'Installateur Exemple SA', clientFinal: 'Régie Exemple', adresse: 'Chemin de l\'Exemple 12, 1000 Lausanne', objet: 'Jardin, côté est du bâtiment', acces: 'Portail côté rue, code 1234',
     marque: 'SECON', modele: 'PAC-A 45', serie: 'SN-0000-EX', fonction: 'PAC', type: 'Air-eau', cprMarque: 'Copeland', cprType: 'Scroll', nC: '1', nCpr: '2', nVent: '2',
     fluide: 'R290', charge_1: '3.8', chargeSurSite: 'Non', empl: 'ext', accesCat: 'a', contrebas: 'Non', abri: 'Non', zoneR: '3',
     soupapesPres: 'Oui', soupapes: '2025', det: 'Non' };
@@ -931,7 +1026,7 @@ function exemple() {
 async function exportWord() {
   const el = app.querySelector('.doc'); if (!el || !window.DOCX) return toast('Export Word indisponible.');
   const cur = S.voir != null ? S.dossier.interventions[S.voir] : S.cur, m = S.dossier.machine;
-  const name = `Protocole_${cur.type === 'MES' ? 'MES' : 'Entretien'}_ASS_${(m.ass || 'sans-numero').replace(/[^\w-]+/g, '_')}_${cur.date}.docx`;
+  const name = nomProtocole(cur) + '.docx';
   toast('Préparation du fichier Word…');
   try {
     const blob = await window.DOCX(el);
@@ -968,6 +1063,8 @@ app.addEventListener('click', e => {
     save(); return rerender();
   }
   if (b.dataset.fiche) { S.fiche = b.dataset.fiche; S.view = 'fiche'; save(); render(); scrollTo(0, 0); return; }
+  if (b.dataset.cxt) { etatCalc().ecs.type = b.dataset.cxt; save(); return rerender(); }
+  if (b.dataset.cxe) { etatCalc().ecs.src = b.dataset.cxe; save(); return rerender(); }
   if (b.dataset.cxm) { etatCalc().mode = b.dataset.cxm; save(); return rerender(); }
   if (b.dataset.cxf) { const [k, v] = b.dataset.cxf.split(':'); etatCalc()[k].fluide = v; save(); return rerender(); }
   if (b.dataset.cxs) { const [k, v] = b.dataset.cxs.split(':'); etatCalc()[k].sens = v; save(); return rerender(); }
@@ -981,7 +1078,7 @@ app.addEventListener('click', e => {
     case 'oFiches': S.retour = 'home'; return go('fiches');
     case 'oCalcul': S.retour = 'home'; return go('calcul');
     case 'retour': { const v = S.retour && !['fiches', 'fiche', 'calcul'].includes(S.retour) ? S.retour : 'home'; return go(v); }
-    case 'cxVider': { const C = etatCalc(), garde = x => ({ fluide: x.fluide, sens: x.sens, conc: x.conc, cp: x.cp, rho: x.rho }); S.calc = { mode: C.mode, a: garde(C.a), b: garde(C.b) }; save(); return render(); }
+    case 'cxVider': { const C = etatCalc(), garde = x => ({ fluide: x.fluide, sens: x.sens, conc: x.conc, cp: x.cp, rho: x.rho }); S.calc = { mode: C.mode, a: garde(C.a), b: garde(C.b), ecs: {} }; save(); return render(); }
     case 'reprendre': case 'sommaire': return go('sommaire');
     case 'nouvelle': return go('start');
     case 'editMachine': return go('machine');
@@ -1001,7 +1098,7 @@ app.addEventListener('click', e => {
     case 'word': return exportWord();
     case 'voir': S.voir = +b.dataset.k; S.view = 'protocole'; save(); return render();
     case 'protocole': return go('protocole');
-    case 'print': try { window.print(); } catch (er) {} return toast('Si rien ne s\'ouvre, l\'impression est bloquée ici : elle fonctionne dans l\'application installée.');
+    case 'print': { const t0 = document.title, cur = S.voir != null ? S.dossier.interventions[S.voir] : S.cur; if (cur) document.title = nomProtocole(cur); try { window.print(); } catch (er) {} setTimeout(() => { document.title = t0; }, 1000); } return toast('Si rien ne s\'ouvre, l\'impression est bloquée ici : elle fonctionne dans l\'application installée.');
     case 'terminer': return terminer();
     case 'prev': case 'next': {
       const all = sections(), i = all.findIndex(s => s.id === S.sec), j = a === 'next' ? i + 1 : i - 1;
@@ -1066,6 +1163,7 @@ app.addEventListener('input', e => {
   if (d.ms) { (S.cur.mes[d.ms] ||= {}).v = t.value.replace(',', '.'); save(); const el = document.getElementById('it_ms_' + d.ms); if (el) { const ok = num(t.value) != null; el.classList.toggle('miss', !ok); el.classList.toggle('done', ok); } refreshNav(); return; }
   if (d.cx) {
     const C = etatCalc(), [side, f] = d.cx.split('.'); C[side][f] = t.value.trim(); save();
+    if (side === 'ecs') { $('#cxEcs').innerHTML = ecsHtml(C.ecs); return; }
     const res = { a: calculEch(C.a), b: calculEch(C.b) };
     for (const sd of ['a', 'b']) { const box = $('#cxRes_' + sd); if (box) box.innerHTML = resCalcul(res[sd], C[sd]); }
     app.querySelectorAll('[data-cx]').forEach(x => { const [sd, ff] = x.dataset.cx.split('.'); const on = res[sd].k === ff; x.classList.toggle('calcule', on); x.placeholder = on ? 'calculé' : 'à saisir'; });
@@ -1117,7 +1215,7 @@ function render() {
   // Bandeau permanent : type d'intervention visible d'un coup d'œil
   const bd = $('#bandeau'), on = S.cur && S.voir == null && ['sommaire', 'section', 'protocole'].includes(S.view);
   bd.hidden = !on;
-  if (on) { const m = S.dossier.machine; bd.className = 'bandeau ' + S.cur.type; bd.innerHTML = `<b>${S.cur.type === 'MES' ? 'MISE EN SERVICE' : "SERVICE D'ENTRETIEN"}</b><span>N° ASS ${esc(m.ass || '–')}${m.client ? ' · ' + esc(m.client) : ''}</span>`; }
+  if (on) { const m = S.dossier.machine; bd.className = 'bandeau ' + S.cur.type; bd.innerHTML = `<b>${S.cur.type === 'MES' ? 'MISE EN SERVICE' : "SERVICE D'ENTRETIEN"}</b><span>N° ASS ${esc(m.ass || '–')}${m.clientFinal || m.client ? ' · ' + esc(m.clientFinal || m.client) : ''}</span>`; }
   couleurs();
 }
 

@@ -82,6 +82,10 @@ window.CFG.regles = {
   },
 
   // Calcul d'échangeur primaire / secondaire : seuils d'alerte INDICATIFS (pas de norme) — la valeur de conception du fabricant fait foi
+  // Échangeur ECS, valeurs de référence « passe-partout » pour une tendance (ordres de grandeur indicatifs, sans source normative, non validés par CTA ; à ajuster) :
+  // plaques choisies au plus juste (pincement 3 K) ; serpentin : U ≈ 0,4 kW/m²·K (ordre de grandeur pour un
+  // serpentin eau/eau dans un boiler, convection naturelle côté boiler). Les ΔT sont saisis (variables, Yann 22.12.2026).
+  echangeurEcs: { plaques: { pincementK: 3 }, serpentin: { uKwM2K: 0.4 } },
   echangeur: { ecartBilanPct: 10, pincementMinK: 0.5, pincementMaxK: 3, dTMinK: 3, dTMaxK: 8 }, // ΔT 3 à 8 K et écart 10 % : seuils indicatifs validés par CTA (Yann, 22.12.2026) // pincement : 2 à 3 K OK, au-dessus vigilance (CTA, Yann 22.12.2026)
 
   // Textes imprimés dans le protocole
