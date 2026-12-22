@@ -408,15 +408,29 @@ function synthese() {
 }
 function echeances() {
   const c = ctx(), m = S.dossier.machine, d = S.cur.date, out = [];
-  const e = R.etancheite.find(x => c.chargeTot >= x.minKg);
-  if (e) out.push(['Contrôle d\'étanchéité', fmtDate(addMonths(d, e.mois)), `EN 378-4 annexe D.5.2 (${r1(c.chargeTot)} kg)`]);
-  out.push(['Prochain entretien', fmtDate(addMonths(d, e ? Math.min(e.mois, 12) : 12)), 'EN 378-4 § 5.1']);
+  // Étanchéité : ORRChim (obligation) + OFEV (recommandation d'intervalle)
+  const O = R.orrchim, f = fluide(), teq = c.chargeTot * (f?.gwp || 0) / 1000;
+  if (f && O.fluides.includes(f.id) && (c.chargeTot > O.seuilKg || teq > O.seuilTeqCO2)) {
+    out.push(['Contrôle d\'étanchéité (obligatoire)', 'à chaque intervention et entretien', `ORRChim annexe 2.10 ch. 3.4 (${r1(c.chargeTot)} kg · ${r1(teq)} t éq. CO₂)`]);
+    const mesD = S.dossier.interventions.find(x => x.type === 'MES')?.date || (S.cur.type === 'MES' ? d : null);
+    let next = null;
+    if (mesD) {
+      const seq = []; const sur = c.chargeSurSite;
+      if (sur) { let t = addMonths(mesD, 12 * O.surSite.premierAns); for (let k = 0; k < 60; k++) { seq.push(t); t = addMonths(t, 12 * O.surSite.puisAns); } }
+      else { let t = addMonths(mesD, 12 * O.compact.premierAns); seq.push(t); t = addMonths(t, 12 * O.compact.deuxiemeAns); for (let k = 0; k < 40; k++) { seq.push(t); t = addMonths(t, 12 * O.compact.puisAns); } }
+      next = seq.find(x => x > d);
+    }
+    out.push(['Contrôle d\'étanchéité périodique (recommandé)', next ? fmtDate(next) : 'selon la date de mise en service', `OFEV UV-0615 § 3.3 (${c.chargeSurSite ? 'montée sur site' : 'compacte scellée en usine'})`]);
+    if (S.cur.type === 'MES') out.push(['Annonce de la mise en service à l\'OFEV (détenteur)', fmtDate(addMonths(d, O.annonceMois)), 'ORRChim annexe 2.10 ch. 5.1']);
+  } else if (f) out.push(['Contrôle d\'étanchéité', 'selon le fabricant', O.fluides.includes(f.id) ? `Pas d'obligation ORRChim : ${r1(c.chargeTot)} kg et ${r1(teq)} t éq. CO₂ (seuils : ${O.seuilKg} kg, ${O.seuilTeqCO2} t)` : `Pas d'obligation ORRChim pour le ${f.nom || f.id}`]);
+  out.push(['Prochain entretien', fmtDate(addMonths(d, 12)), 'Règle CTA (annuel) ; notice fabricant']);
   const a = num(m.soupapes);
-  if (c.soupapes && a) out.push(['Remplacement des soupapes de sécurité', String(a + R.soupapesAns), 'CFST 6516']);
+  if (c.soupapes && a) out.push(['Contrôle ou remplacement des soupapes de sûreté', String(a + R.soupapesAns), 'CFST 6516 § 8.3']);
+  if (c.detTiers) out.push(['Détection, ventilateur et alarmes : contrôle (entreprise responsable)', fmtDate(addMonths(d, 12)), 'Suva 66139 § 4.2 (au moins 1 fois par an)']);
   if (c.detCTA) {
-    out.push(['Détecteur de gaz : contrôle fonctionnel', fmtDate(addMonths(d, R.detecteur.fonctionnelMois)), 'T 023 / DGUV 213-057']);
-    out.push(['Détecteur de gaz : contrôle système', fmtDate(addMonths(d, R.detecteur.systemeMois)), 'T 023 / DGUV 213-057']);
-    out.push(['Détecteur de gaz : inspection visuelle (exploitant)', 'chaque mois', 'T 023 / DGUV 213-057']);
+    out.push(['Détecteur de gaz : contrôle fonctionnel', fmtDate(addMonths(d, R.detecteur.fonctionnelMois)), 'Fabricant du détecteur (SECON)']);
+    out.push(['Détection, ventilateur et alarmes : contrôle système', fmtDate(addMonths(d, R.detecteur.systemeMois)), 'Suva 66139 § 4.2 ; fabricant (SECON)']);
+    out.push(['Détecteur de gaz : inspection visuelle (exploitant)', 'chaque mois', 'Fabricant du détecteur (SECON)']);
   }
   return out;
 }
@@ -451,6 +465,7 @@ function vHome() {
     }
     h += `<p class="small muted">Tout reste en mémoire sur cet appareil, même sans réseau. Enregistre chaque dossier sur SharePoint dès que possible.</p>`;
   }
+  h += `<h2>Outils</h2><div class="outils"><button class="btn" data-a="oFiches"><b>⚠️ Sécurité</b><small>Fiches courtes et sourcées</small></button><button class="btn" data-a="oCalcul"><b>🧮 Calcul d'échangeur</b><small>Puissance, débit, températures</small></button></div>`;
   h += `<button class="btn" data-a="exemple"><b>Charger un exemple</b><small>PAC air-eau R290, pour essayer l'outil</small></button>`;
   app.innerHTML = h;
 }
@@ -472,6 +487,85 @@ function vSource() {
   <button class="btn main" data-a="srcPrep"><b>Dossier préparé</b><small>Fichier du chef de projet sur SharePoint / OneDrive (à rendre disponible hors connexion avant de partir)</small></button>
   <button class="btn" data-a="srcVierge"><b>Support vierge</b><small>Les données de la machine sont saisies sur place</small></button>
   <div class="nav"><button data-a="home">Annuler</button></div>`;
+}
+
+/* ---------- Outils : fiches sécurité ---------- */
+function vFiches() {
+  const F = CFG.fiches || [];
+  app.innerHTML = `<h1>Sécurité</h1><p class="lead">Fiches courtes, avec leurs sources. Lisibles hors ligne.</p>
+  ${F.map(f => `<button class="btn" data-fiche="${f.id}"><b>${esc(f.titre)}</b><small>${esc(f.resume)}</small></button>`).join('')}
+  <div class="nav"><button data-a="retour">Retour</button></div>`;
+}
+function vFiche() {
+  const f = (CFG.fiches || []).find(x => x.id === S.fiche); if (!f) { S.view = 'fiches'; return vFiches(); }
+  app.innerHTML = `<p class="small muted">Fiche sécurité</p><h1>${esc(f.titre)}</h1>
+  <div class="chiffres">${f.chiffres.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
+  <h2>À retenir</h2><ul class="points">${f.points.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+  ${f.aVerifier ? `<div class="alert">À vérifier : ${esc(f.aVerifier)}</div>` : ''}
+  <div class="sources"><b>Sources</b><br>${f.sources.map(esc).join('<br>')}</div>
+  <div class="nav"><button data-a="fiches">Toutes les fiches</button><button data-a="retour">Retour</button></div>`;
+}
+
+/* ---------- Outils : calcul d'échangeur (P = débit × ρ × cp × ΔT) ---------- */
+function interpT(tab, t) { // tab = [[T, cp, ρ], ...]
+  if (t <= tab[0][0]) return { cp: tab[0][1], rho: tab[0][2] };
+  for (let k = 1; k < tab.length; k++) if (t <= tab[k][0]) { const [t0, c0, r0] = tab[k - 1], [t1, c1, r1_] = tab[k], f = (t - t0) / (t1 - t0); return { cp: c0 + f * (c1 - c0), rho: r0 + f * (r1_ - r0) }; }
+  const z = tab[tab.length - 1]; return { cp: z[1], rho: z[2] };
+}
+function proprietes(fl, conc, t) {
+  const P = R.proprietesFluides;
+  if (fl === 'eau') return interpT(P.eau, t);
+  const G = P[fl], cs = Object.keys(G).map(Number).sort((a, b) => a - b);
+  const at = c => c === 0 ? interpT(P.eau, t) : interpT(G[c], t);
+  if (conc <= cs[0]) { const a = at(0), b = at(cs[0]), f = conc / cs[0]; return { cp: a.cp + f * (b.cp - a.cp), rho: a.rho + f * (b.rho - a.rho) }; }
+  for (let k = 1; k < cs.length; k++) if (conc <= cs[k]) { const a = at(cs[k - 1]), b = at(cs[k]), f = (conc - cs[k - 1]) / (cs[k] - cs[k - 1]); return { cp: a.cp + f * (b.cp - a.cp), rho: a.rho + f * (b.rho - a.rho) }; }
+  return at(cs[cs.length - 1]);
+}
+function calculEch(c) {
+  const fl = c.fluide || 'eau', conc = num(c.conc), out = { manque: null, err: null };
+  if ((fl === 'mpg' || fl === 'meg') && (conc == null || conc < 0 || conc > 50)) return { err: 'Concentration du glycol : entre 0 et 50 % en volume.' };
+  if (fl === 'autre' && (num(c.cp) == null || num(c.rho) == null)) return { err: 'Saisis la chaleur massique et la masse volumique du fluide (fiche du produit).' };
+  const v = { te: num(c.te), ts: num(c.ts), q: num(c.q), p: num(c.p) };
+  const vides = Object.keys(v).filter(k => v[k] == null);
+  if (vides.length > 1) return { err: 'Remplis trois des quatre valeurs : l\'outil calcule la quatrième.' };
+  const prop = t => fl === 'autre' ? { cp: num(c.cp), rho: num(c.rho) } : proprietes(fl, conc || 0, t);
+  const signe = c.sens === 'chauffe' ? 1 : -1; // réchauffé (condenseur) : Ts > Te
+  let { te, ts, q, p } = v, pr;
+  const k = vides[0];
+  if (k === 'p' || !k) { pr = prop((te + ts) / 2); const pc = q / 3600 * pr.rho * pr.cp * Math.abs(ts - te); if (!k) out.ecart = pc; else p = pc; }
+  else if (k === 'q') { if (Math.abs(ts - te) < 0.05) return { err: 'L\'écart entre entrée et sortie est nul : impossible de calculer le débit.' }; pr = prop((te + ts) / 2); q = p / (pr.rho * pr.cp * Math.abs(ts - te)) * 3600; }
+  else { // une température manque : 2 passes pour prendre les propriétés à la température moyenne
+    const connue = k === 'te' ? ts : te; let dT = 0;
+    for (let i = 0; i < 3; i++) { pr = prop(connue + (k === 'ts' ? 1 : -1) * signe * dT / 2); dT = p / (q / 3600 * pr.rho * pr.cp); }
+    if (k === 'ts') ts = te + signe * dT; else te = ts - signe * dT;
+  }
+  const sensMesure = ts > te ? 'chauffe' : 'refroidit';
+  return { ...out, k, te, ts, q, p, pr, dT: Math.abs(ts - te), sensMesure };
+}
+function vCalcul() {
+  const c = S.calc ||= { fluide: 'eau', sens: 'refroidit' }, r = calculEch(c);
+  const ch = (id, t, u) => `<label class="f" for="cx_${id}">${t} <small>(${u})</small></label><input id="cx_${id}" data-cx="${id}" inputmode="decimal" value="${esc(c[id] ?? '')}" class="${r.k === id ? 'calcule' : ''}" placeholder="${r.k === id ? 'calculé' : 'à saisir'}">`;
+  let h = `<h1>Calcul d'échangeur</h1><p class="lead">Remplis trois des quatre valeurs (températures, débit, puissance) : l'outil calcule celle qui manque.</p>
+  <label class="f">Fluide</label><div class="seg">${[['eau', 'Eau'], ['mpg', 'Propylène glycol'], ['meg', 'Éthylène glycol'], ['autre', 'Autre fluide']].map(([k, l]) => `<button class="x${c.fluide === k ? ' on' : ''}" data-cxf="${k}">${l}</button>`).join('')}</div>`;
+  if (c.fluide === 'mpg' || c.fluide === 'meg') h += `<label class="f" for="cx_conc">Concentration <small>(% en volume, 0 à 50)</small></label><input id="cx_conc" data-cx="conc" inputmode="decimal" value="${esc(c.conc ?? '')}">`;
+  if (c.fluide === 'autre') h += `<label class="f" for="cx_cp">Chaleur massique <small>(kJ/kg·K, fiche du produit)</small></label><input id="cx_cp" data-cx="cp" inputmode="decimal" value="${esc(c.cp ?? '')}"><label class="f" for="cx_rho">Masse volumique <small>(kg/m³)</small></label><input id="cx_rho" data-cx="rho" inputmode="decimal" value="${esc(c.rho ?? '')}">`;
+  h += `<label class="f">Dans l'échangeur, le fluide est</label><div class="seg">${[['refroidit', 'Refroidi (évaporateur)'], ['chauffe', 'Réchauffé (condenseur)']].map(([k, l]) => `<button class="x${c.sens === k ? ' on' : ''}" data-cxs="${k}">${l}</button>`).join('')}</div>`;
+  h += ch('te', 'Température d\'entrée', '°C') + ch('ts', 'Température de sortie', '°C') + ch('q', 'Débit', 'm³/h') + ch('p', 'Puissance', 'kW');
+  h += `<div id="cxRes">${resCalcul(r, c)}</div>
+  <div class="nav"><button data-a="cxVider">Tout effacer</button><button data-a="retour">Retour</button></div>
+  <p class="small muted">P = débit × ρ × cp × ΔT. Propriétés prises à la température moyenne. Sources : tables de l'eau (IAPWS) ; glycols : fiches techniques Dow DOWFROST (propylène) et DOWTHERM SR-1 (éthylène), 30, 40 et 50 % en volume, interpolé avec l'eau en dessous de 30 %. Pour un autre produit, sa fiche technique fait foi.</p>`;
+  app.innerHTML = h;
+}
+function resCalcul(r, c) {
+  if (r.err) return `<div class="calc">${esc(r.err)}</div>`;
+  const noms = { te: 'Température d\'entrée', ts: 'Température de sortie', q: 'Débit', p: 'Puissance' };
+  let h = `<div class="autoRes C">`;
+  if (r.k) h += `<b>${noms[r.k]} : ${r.k === 'q' ? r2(r.q) + ' m³/h' : r.k === 'p' ? r1(r.p) + ' kW' : r1(r[r.k]) + ' °C'}</b><br>`;
+  h += `ΔT ${r1(r.dT)} K · puissance ${r1(r.p)} kW<br>Débit ${r2(r.q)} m³/h = ${r1(r.q * 1000 / 60)} l/min = ${r2(r.q / 3.6)} l/s = ${Math.round(r.q * r.pr.rho)} kg/h<br>
+  <span class="small">ρ ${r1(r.pr.rho)} kg/m³ · cp ${r2(r.pr.cp)} kJ/kg·K à ${r1((r.te + r.ts) / 2)} °C</span></div>`;
+  if (r.ecart != null && num(c.p) != null) { const d = Math.abs(r.ecart - num(c.p)) / Math.max(r.ecart, 0.001) * 100; h += `<div class="${d > 10 ? 'alert' : 'calc'}">Les 4 valeurs sont saisies : d'après les températures et le débit, la puissance est de ${r1(r.ecart)} kW (écart ${Math.round(d)} % avec la valeur saisie).</div>`; }
+  if (r.k !== 'te' && r.k !== 'ts' && r.sensMesure !== c.sens && r.dT >= 0.05) h += `<div class="alert">D'après les températures, le fluide est ${r.sensMesure === 'chauffe' ? 'réchauffé' : 'refroidi'} : vérifie l'entrée et la sortie.</div>`;
+  return h;
 }
 
 /* ---------- Rendu : dossier machine ---------- */
@@ -814,12 +908,20 @@ app.addEventListener('click', e => {
     if (r.v !== 'E') { delete r.bloq; delete r.danger; }
     save(); return rerender();
   }
+  if (b.dataset.fiche) { S.fiche = b.dataset.fiche; S.view = 'fiche'; save(); render(); scrollTo(0, 0); return; }
+  if (b.dataset.cxf) { S.calc.fluide = b.dataset.cxf; save(); return rerender(); }
+  if (b.dataset.cxs) { S.calc.sens = b.dataset.cxs; save(); return rerender(); }
   if (b.dataset.conf) { const r = S.cur.rep[b.dataset.conf]; if (r) delete r.repris; save(); return rerender(); }
   if (b.dataset.clear) { delete S.cur.synth[b.dataset.clear]; save(); render(); return; }
   const go = v => { S.view = v; S.voir = null; save(); render(); scrollTo(0, 0); };
   switch (a) {
     case 'home': return go('home');
     case 'dossier': return go('dossier');
+    case 'fiches': return go('fiches');
+    case 'oFiches': S.retour = 'home'; return go('fiches');
+    case 'oCalcul': S.retour = 'home'; return go('calcul');
+    case 'retour': { const v = S.retour && !['fiches', 'fiche', 'calcul'].includes(S.retour) ? S.retour : 'home'; return go(v); }
+    case 'cxVider': S.calc = { fluide: S.calc?.fluide || 'eau', sens: S.calc?.sens || 'refroidit', conc: S.calc?.conc }; save(); return render();
     case 'reprendre': case 'sommaire': return go('sommaire');
     case 'nouvelle': return go('start');
     case 'editMachine': return go('machine');
@@ -902,6 +1004,7 @@ app.addEventListener('input', e => {
   if (d.m) { S.dossier.machine[d.m] = t.value; save(); if (t.tagName === 'SELECT') rerender(); else refreshNav(); return; }
   if (d.i && d.k) { const r = S.cur.rep[d.i] ||= {}; r[d.k] = t.type === 'checkbox' ? t.checked : t.value; if (d.k === 'v' || d.k === 'autre') { if (r.repris) { delete r.repris; app.querySelector(`#it_${CSS.escape(d.i)} .reprisBox`)?.remove(); } } save(); if (t.type === 'checkbox' || t.tagName === 'SELECT') rerender(); else { majItem(d.i); refreshNav(); } return; }
   if (d.ms) { (S.cur.mes[d.ms] ||= {}).v = t.value.replace(',', '.'); save(); const el = document.getElementById('it_ms_' + d.ms); if (el) { const ok = num(t.value) != null; el.classList.toggle('miss', !ok); el.classList.toggle('done', ok); } refreshNav(); return; }
+  if (d.cx) { S.calc[d.cx] = t.value.trim(); save(); const r = calculEch(S.calc); $('#cxRes').innerHTML = resCalcul(r, S.calc); app.querySelectorAll('[data-cx]').forEach(x => { const on = r.k === x.dataset.cx; x.classList.toggle('calcule', on); x.placeholder = on ? 'calculé' : 'à saisir'; }); return; }
   if (d.rem) { (S.cur.rem ||= {})[d.rem] = t.value; save(); return; }
   if (d.sy) { S.cur.synth[d.sy] = t.type === 'checkbox' ? t.checked : t.value; save(); refreshNav(); return; }
   if (t.id === 'identOk') { S.cur.identOk = t.checked; save(); refreshNav(); }
@@ -937,11 +1040,14 @@ $('#fileIn').addEventListener('change', e => {
   e.target.value = '';
 });
 $('#homeBtn').onclick = () => { S.view = 'home'; S.voir = null; save(); render(); scrollTo(0, 0); };
+const outil = v => () => { if (!['fiches', 'fiche', 'calcul'].includes(S.view)) S.retour = S.view; S.view = v; save(); render(); scrollTo(0, 0); };
+$('#secuBtn').onclick = outil('fiches');
+$('#calcBtn').onclick = outil('calcul');
 
 function render() {
-  if (!S.dossier && !['home', 'source'].includes(S.view)) S.view = 'home';
+  if (!S.dossier && !['home', 'source', 'fiches', 'fiche', 'calcul'].includes(S.view)) S.view = 'home';
   if (!S.cur && ['sommaire', 'section'].includes(S.view)) S.view = 'dossier';
-  ({ home: vHome, source: vSource, dossier: vDossier, machine: vMachine, start: vStart, sommaire: vSommaire, section: vSection, protocole: vProtocole }[S.view] || vHome)();
+  ({ home: vHome, source: vSource, fiches: vFiches, fiche: vFiche, calcul: vCalcul, dossier: vDossier, machine: vMachine, start: vStart, sommaire: vSommaire, section: vSection, protocole: vProtocole }[S.view] || vHome)();
   // Bandeau permanent : type d'intervention visible d'un coup d'œil
   const bd = $('#bandeau'), on = S.cur && S.voir == null && ['sommaire', 'section', 'protocole'].includes(S.view);
   bd.hidden = !on;

@@ -101,12 +101,21 @@ dialog textarea{min-height:200px;font-size:12px;font-family:ui-monospace,monospa
 .card .row button.del{border-color:#e20040;color:#e20040;font-weight:600}
 h1.accueil{margin-bottom:24px}
 .doc .hd{margin-bottom:18px!important}
+.chiffres{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
+.chiffres div{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--acc);border-radius:10px;padding:10px}
+.chiffres b{display:block;font-size:20px;line-height:1.15;margin-bottom:4px}.chiffres span{font-size:13px;color:var(--mute)}
+ul.points{padding-left:20px}ul.points li{margin:8px 0;line-height:1.4}
+.sources{margin-top:16px;padding:10px 12px;border-left:4px solid var(--mute);background:var(--card);border-radius:6px;font-size:13px;line-height:1.5}
+input.calcule{border-color:#2e7d32!important;background:light-dark(#eef8ef,#16261a)!important;font-weight:700}
+.outils{display:grid;grid-template-columns:1fr 1fr;gap:8px}.outils .btn{margin:0}
+header.top{gap:8px}
+@media (max-width:520px){header.top .appname{display:none}header.top button{padding:6px 8px;font-size:13px}}
 @media print{.bandeau{display:none!important}header.top,.noprint,.nav{display:none!important}body{background:#fff}main{max-width:none;padding:0}.doc{padding:0;border-radius:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<header class="top"><img src="assets/logo.jpg" alt="CTA Klima Kälte Wärme"><b>Protocoles terrain</b><span class="sp"></span><button id="homeBtn" type="button">Accueil</button></header>
+<header class="top"><img src="assets/logo.jpg" alt="CTA Klima Kälte Wärme"><b class="appname">Protocoles terrain</b><span class="sp"></span><button id="secuBtn" type="button" title="Fiches sécurité">⚠️ Sécurité</button><button id="calcBtn" type="button" title="Calcul d'échangeur">🧮 Calcul</button><button id="homeBtn" type="button">Accueil</button></header>
 <div id="bandeau" class="bandeau" hidden></div>
 <main id="app"><p>Chargement…</p></main>
 <input type="file" id="fileIn" accept=".json,application/json" hidden>
@@ -114,6 +123,7 @@ h1.accueil{margin-bottom:24px}
 <script src="config/regles.js"></script>
 <script src="config/refrigerants.js"></script>
 <script src="config/questionnaire.js"></script>
+<script src="config/fiches.js"></script>
 <script src="schemas.js"></script>
 <script src="docx.js"></script>
 <script src="app.js"></script>

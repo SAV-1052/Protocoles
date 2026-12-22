@@ -53,7 +53,7 @@ window.CFG.sections = [
       { id: "mp_purge", t: "Circuit hydraulique purgé et en pression", p: "m", exig: "Pas d'air dans le circuit ; pression au manomètre selon l'installateur.", ref: "Notice fabricant", reco: "Purger et mettre en pression le circuit hydraulique." },
       { id: "mp_vannes", t: "Vannes d'arrêt sur les échangeurs", photo: true, so: true, p: "i", exig: "Une vanne d'arrêt à l'entrée et à la sortie de chaque échangeur, pour pouvoir isoler la machine.", ref: "Notice fabricant", reco: "Prévoir des vannes d'arrêt sur les échangeurs pour l'entretien." },
       { id: "mp_vase", t: "Vase d'expansion et soupape hydraulique présents", photo: true, p: "i", exig: "Vase d'expansion et soupape de sécurité côté eau, non isolables de la machine.", ref: "Notice fabricant", reco: "Vérifier le vase d'expansion et la soupape de sécurité hydraulique." },
-      { id: "mp_soupapes", t: "Soupapes de sécurité frigorifiques : état et année lisible", photo: true, si: "c.soupapes", p: "m", exig: "Soupapes plombées, sans trace de fuite ; photo de l'année gravée.", ref: "EN 378-4 annexe D.6 ; CFST 6516", reco: "Remplacer la soupape de sécurité." },
+      { id: "mp_soupapes", t: "Soupapes de sécurité frigorifiques : état et année lisible", photo: true, si: "c.soupapes", p: "m", exig: "Soupapes plombées, sans trace de fuite ; photo de l'année gravée.", ref: "CFST 6516 § 7.4 et 8.3", reco: "Remplacer la soupape de sécurité." },
       { id: "mp_autocollant", t: "Autocollant CTA (n° ASS et téléphone 24/7) posé", photo: true, p: "m", exig: "Bien visible sur la face avant de la machine.", ref: "Procédure CTA", reco: "Poser l'autocollant CTA avec le n° ASS." }
     ]
   },
@@ -109,31 +109,31 @@ window.CFG.sections = [
       // Détection fournie par un tiers : CTA ne contrôle pas, l'entreprise valide
       { id: "dg_ent", type: "texte", si: "c.detTiers", t: "Entreprise responsable de la détection de gaz" },
       { id: "dg_entContact", type: "texte", si: "c.detTiers", t: "Contact de cette entreprise (nom, téléphone)" },
-      { id: "dg_valid", si: "c.detTiers", t: "Fonctionnement de la détection validé par cette entreprise", p: "i", exig: "Rapport ou attestation de mise en service de la détection remis à CTA (seuils, alarmes, arrêt machine testés).", ref: "SN EN 378-3 § 9 ; T 023", reco: "Faire valider le fonctionnement de la détection de gaz par l'entreprise responsable et transmettre le rapport à CTA." },
+      { id: "dg_valid", si: "c.detTiers", t: "Fonctionnement de la détection validé par cette entreprise", p: "i", exig: "Rapport ou attestation de mise en service de la détection remis à CTA (seuils, alarmes, arrêt machine testés).", ref: "SN EN 378-3 § 9 ; fabricant du détecteur", reco: "Faire valider le fonctionnement de la détection de gaz par l'entreprise responsable et transmettre le rapport à CTA." },
       { id: "dg_validPar", type: "texte", si: "c.detTiers", t: "Validé par (nom) et date" },
       // Détection fournie par CTA : contrôle complet
       { id: "dg_type", type: "texte", si: "c.detCTA", t: "Fabricant et type du détecteur (ex. Sensitron SMART3G)" },
       { id: "dg_serie", type: "texte", si: "c.detCTA", t: "N° de série appareil / capteur" },
       { id: "dg_gaz", type: "texte", si: "c.detCTA", t: "Gaz d'essai utilisé (type, % LFL, n° de lot)" },
-      { id: "dg_visuel", si: "c.detCTA", t: "Inspection visuelle du détecteur", p: "m", exig: "Pas de dommage, capteur propre, entrée de gaz dégagée.", ref: "T 023 / DGUV 213-057", reco: "Nettoyer ou remplacer le capteur de gaz." },
+      { id: "dg_visuel", si: "c.detCTA", t: "Inspection visuelle du détecteur", p: "m", exig: "Pas de dommage, capteur propre, entrée de gaz dégagée.", ref: "Fabricant du détecteur (SECON) ; SN EN 378-3 § 9.3.1", reco: "Nettoyer ou remplacer le capteur de gaz." },
       { id: "dg_zero", type: "nombre", si: "c.detCTA", unite: "", t: "Point zéro mesuré (SMART3G : entre 120 et 511)" },
       { id: "dg_mesure", type: "nombre", si: "c.detCTA", unite: "% LFL", t: "Valeur mesurée avec le gaz d'essai" },
       { id: "dg_temps", si: "c.detCTA", t: "Temps de réponse", p: "m", exig: "≤ 30 s entre l'application du gaz d'essai et l'alarme.", ref: "SN EN 378-3 § 9.3.1", reco: "Remplacer le capteur : temps de réponse trop long." },
       { id: "dg_alarme1", type: "nombre", si: "c.detCTA", unite: "% LFL", t: "Seuil d'alarme 1 (ventilation)" },
       { id: "dg_alarme2", type: "nombre", si: "c.detCTA", unite: "% LFL", t: "Seuil d'alarme 2 (arrêt machine)" },
-      { id: "dg_relais", si: "c.detCTA", t: "Relais, signalisation et reset d'alarme", p: "m", exig: "Alarme 1 enclenche la ventilation, alarme 2 arrête la machine ; signal visuel et sonore ; reset fonctionnel.", ref: "SN EN 378-3 § 9.3.2", reco: "Remettre en état le relais ou la signalisation d'alarme du détecteur." },
+      { id: "dg_relais", si: "c.detCTA", t: "Relais, signalisation et reset d'alarme", p: "m", exig: "Pré-alarme (max. 10 % LIE) : alarme visuelle et sonore, transmission, ventilation ; alarme principale (max. 20 % LIE) : machine hors tension ; reset fonctionnel.", ref: "Suva 66139 § 3.4 ; SN EN 378-3 § 9.3.2", reco: "Remettre en état le relais ou la signalisation d'alarme du détecteur." },
       { id: "dg_autocollant", si: "c.detCTA", t: "Autocollant d'entretien du détecteur posé", p: "m", exig: "Avec la date du prochain contrôle.", ref: "Procédure CTA", reco: "Poser l'autocollant d'entretien du détecteur." }
     ]
   },
   {
     id: "entretien", titre: "Contrôles d'entretien", si: "c.ent",
     items: [
-      { id: "en_serrage", t: "Serrage des connexions électriques", p: "m", exig: "Bornes de puissance et de commande resserrées.", ref: "EN 378-4 § 5.2", reco: "Resserrer les connexions électriques." },
-      { id: "en_cables", t: "Câbles sans trace de fusion ni de noircissement", p: "m", exig: "Contrôle visuel du tableau et des boîtes à bornes.", ref: "EN 378-4 § 5.2", reco: "Remplacer les câbles endommagés." },
-      { id: "en_carter", t: "Résistances de carter et antigel fonctionnelles", p: "m", exig: "Courant mesuré ou carter chaud au toucher à l'arrêt.", ref: "EN 378-4 § 5.2", reco: "Remplacer la résistance défectueuse." },
-      { id: "en_securites", t: "Sécurités HP/BP, commandes et mesures contrôlées", p: "m", exig: "Pressostats déclenchent aux valeurs de réglage ; sondes cohérentes.", ref: "EN 378-4 § 5.3.3 a)", reco: "Remettre en état le dispositif de sécurité défaillant." },
-      { id: "en_oxydation", t: "Pas de corrosion sur le circuit frigorifique", p: "m", exig: "Tuyauteries, supports et raccords sans corrosion ni frottement.", ref: "EN 378-4 annexe D.7", reco: "Traiter les zones corrodées." },
-      { id: "en_isolation", t: "Isolation des conduites en bon état", p: "m", exig: "Pas de manque, de déchirure ni de condensation.", ref: "EN 378-4 annexe D.7", reco: "Refaire l'isolation endommagée." },
+      { id: "en_serrage", t: "Serrage des connexions électriques", p: "m", exig: "Bornes de puissance et de commande resserrées.", ref: "SN EN 378-4 § 5.2", reco: "Resserrer les connexions électriques." },
+      { id: "en_cables", t: "Câbles sans trace de fusion ni de noircissement", p: "m", exig: "Contrôle visuel du tableau et des boîtes à bornes.", ref: "SN EN 378-4 § 5.2", reco: "Remplacer les câbles endommagés." },
+      { id: "en_carter", t: "Résistances de carter et antigel fonctionnelles", p: "m", exig: "Courant mesuré ou carter chaud au toucher à l'arrêt.", ref: "SN EN 378-4 § 5.2", reco: "Remplacer la résistance défectueuse." },
+      { id: "en_securites", t: "Sécurités HP/BP, commandes et mesures contrôlées", p: "m", exig: "Pressostats déclenchent aux valeurs de réglage ; sondes cohérentes.", ref: "SN EN 378-4 § 5.3.3 a)", reco: "Remettre en état le dispositif de sécurité défaillant." },
+      { id: "en_oxydation", t: "Pas de corrosion sur le circuit frigorifique", p: "m", exig: "Tuyauteries, supports et raccords sans corrosion ni frottement.", ref: "SN EN 378-4 annexe D.7", reco: "Traiter les zones corrodées." },
+      { id: "en_isolation", t: "Isolation des conduites en bon état", p: "m", exig: "Pas de manque, de déchirure ni de condensation.", ref: "SN EN 378-4 annexe D.7", reco: "Refaire l'isolation endommagée." },
       { id: "en_echangeur", t: "Échangeurs à air propres", p: "m", so: true, exig: "Ailettes propres et non écrasées.", ref: "Notice fabricant", reco: "Nettoyer les échangeurs à air." },
       { id: "en_ventilateurs", t: "Ventilateurs en bon état", p: "m", so: true, exig: "Pas de bruit de roulement, pales intactes, fixation serrée.", ref: "Notice fabricant", reco: "Remettre en état le ventilateur." },
       { id: "en_vannes", t: "Vannes solénoïdes et V2V/V3V fonctionnelles", p: "m", so: true, exig: "Ouverture et fermeture commandées et vérifiées.", ref: "Notice fabricant", reco: "Remettre en état la vanne." },
@@ -141,11 +141,14 @@ window.CFG.sections = [
       { id: "en_eau", t: "Pas de fuite d'eau ; flexibles en bon état", p: "i", exig: "Raccords secs, flexibles non craquelés.", ref: "Notice fabricant", reco: "Réparer la fuite d'eau ou remplacer le flexible." },
       { id: "en_hydrau", t: "Circuit hydraulique en pression et purgé", p: "i", exig: "Pression au manomètre selon l'installateur, pas d'air.", ref: "Notice fabricant", reco: "Remettre le circuit hydraulique en pression et le purger." },
       { id: "en_ecoulement", t: "Écoulement des condensats propre", p: "i", so: true, exig: "Bac et écoulement dégagés.", ref: "Notice fabricant", reco: "Nettoyer l'écoulement des condensats." },
-      { id: "en_soupapes", t: "Soupapes de sécurité : état et étanchéité", p: "m", si: "c.soupapes", exig: "Plombées, sans fuite ; remplacement tous les 4 ans (CFST 6516).", ref: "EN 378-4 annexe D.6 ; CFST 6516", reco: "Remplacer la soupape de sécurité." },
-      { id: "en_bruits", t: "Aucun bruit ni vibration anormaux", p: "m", exig: "Compresseurs, pompes et ventilateurs à l'écoute.", ref: "EN 378-4 § 5.2", reco: "Rechercher l'origine du bruit ou de la vibration." },
-      { id: "en_marquage", t: "Plaque signalétique et marquages lisibles", p: "m", exig: "Plaque, réfrigérant et charge lisibles.", ref: "EN 378-4 § 5.1.7", reco: "Remplacer les marquages illisibles." },
-      { id: "en_livret", t: "Livret d'entretien présent et complété", p: "m", exig: "Sur site, avec la charge, les interventions et les contrôles d'étanchéité à jour.", ref: "EN 378-4 § 4.2 ; ORRChim", reco: "Compléter le livret d'entretien." },
-      { id: "en_inchange", t: "Environnement inchangé depuis la mise en service", p: "i", si: "c.A2L || c.A3", exig: "Pas de nouvelle ouverture, prise, lampe ou source de chaleur près de la machine ; usage de la zone inchangé.", ref: "suissetec HEIZ241", reco: "Faire réévaluer la sécurité de l'installation : l'environnement de la machine a changé depuis la mise en service." }
+      { id: "en_soupapes", t: "Soupapes de sécurité : état et étanchéité", p: "m", si: "c.soupapes", exig: "Plombées, sans fuite, conduite de décharge libre ; contrôle ou remplacement au moins tous les 4 ans, tous les 2 ans si collage, bouchage ou corrosion possibles (CFST 6516 § 8.3).", ref: "CFST 6516 § 7.5 et 8.3", reco: "Remplacer la soupape de sécurité." },
+      { id: "en_bruits", t: "Aucun bruit ni vibration anormaux", p: "m", exig: "Compresseurs, pompes et ventilateurs à l'écoute.", ref: "SN EN 378-4 § 5.2", reco: "Rechercher l'origine du bruit ou de la vibration." },
+      { id: "en_marquage", t: "Plaque signalétique et marquages lisibles", p: "m", exig: "Plaque, réfrigérant et charge lisibles.", ref: "SN EN 378-4 § 5.1.7", reco: "Remplacer les marquages illisibles." },
+      { id: "en_livret", t: "Livret d'entretien présent et complété", p: "m", exig: "Sur site, avec la charge, les interventions et les contrôles d'étanchéité à jour.", ref: "ORRChim annexe 2.10 ch. 3.5 ; SN EN 378-4 § 4.2", reco: "Compléter le livret d'entretien." },
+      { id: "en_detTiers", t: "Détection, ventilateur et alarmes contrôlés il y a moins d'un an", p: "i", si: "c.detTiers", exig: "Attestation de l'entreprise responsable de la détection : contrôle et, si besoin, étalonnage au moins une fois par an.", ref: "Suva 66139 § 4.2", reco: "Faire contrôler et étalonner la détection de gaz, le ventilateur et les alarmes par l'entreprise responsable (au moins une fois par an)." },
+      { id: "en_ouvert", t: "Circuit frigorifique ouvert pendant l'intervention : procédure respectée", p: "m", so: true, exig: "Vidange sans créer d'atmosphère dangereuse ; fluide inflammable : circuit vidangé et inerté avant tout brasage ; étanchéité vérifiée avant de remplir ; travaux consignés.", ref: "Suva 66139 § 4.2", reco: "Contrôler l'étanchéité du circuit et consigner les travaux réalisés." },
+      { id: "en_enceinte", t: "Enceinte ventilée refermée, ventilation contrôlée", p: "m", si: "c.enceinte", exig: "Après l'intervention, l'enceinte est refermée et l'extraction fonctionne (l'ouverture de l'enceinte réduit l'efficacité de la ventilation).", ref: "Suva 66139 § 3.3.1.2 et 4.2", reco: "Refermer l'enceinte et contrôler le fonctionnement de la ventilation." },
+      { id: "en_inchange", t: "Environnement inchangé depuis la mise en service", p: "i", si: "c.A2L || c.A3", exig: "Pas de nouvelle ouverture, prise, lampe ou source de chaleur près de la machine ; usage de la zone inchangé. Toute modification impose une réévaluation complète.", ref: "suissetec HEIZ241 p. 6", reco: "Faire réévaluer la sécurité de l'installation : l'environnement de la machine a changé depuis la mise en service." }
     ]
   },
   {
@@ -169,8 +172,8 @@ window.CFG.sections = [
       { id: "rf_resultat", type: "choix", t: "Résultat", options: ["Étanche", "Fuite trouvée et réparée", "Fuite trouvée, non réparée"] },
       { id: "rf_ajoute", type: "nombre", unite: "kg", t: "Réfrigérant ajouté" },
       { id: "rf_recupere", type: "nombre", unite: "kg", t: "Réfrigérant récupéré" },
-      { id: "rf_vide", t: "Certificat de tirage au vide et de remplissage établi", p: "m", si: "c.chargeSurSite", ref: "EN 378-4 § 5.3.8", reco: "Établir le certificat de tirage au vide et de remplissage." },
-      { id: "rf_livret", t: "Livret d'entretien présent sur site et complété", p: "m", si: "c.mes", exig: "Carnet de l'installation, près de la machine : charge, interventions, contrôles d'étanchéité. Obligatoire au-delà de 3 kg.", ref: "EN 378-4 § 4.2 ; ORRChim", reco: "Mettre en place le livret d'entretien de l'installation." }
+      { id: "rf_vide", t: "Certificat de tirage au vide et de remplissage établi", p: "m", si: "c.chargeSurSite", ref: "SN EN 378-4 § 5.3.8", reco: "Établir le certificat de tirage au vide et de remplissage." },
+      { id: "rf_livret", t: "Livret d'entretien présent sur site et complété", p: "m", si: "c.mes", exig: "Carnet de l'installation, près de la machine : charge, interventions, contrôles d'étanchéité. Obligatoire au-delà de 3 kg (ORRChim).", ref: "ORRChim annexe 2.10 ch. 3.5 ; SN EN 378-4 § 4.2", reco: "Mettre en place le livret d'entretien de l'installation." }
     ]
   }
 ];
@@ -187,7 +190,7 @@ window.CFG.securite = [
       { id: "sc_equipot", t: "Liaison équipotentielle de toutes les parties", p: "i", si: "c.inflammable", exig: "Machine, conduites et supports métalliques reliés à la terre.", ref: "suissetec", reco: "Réaliser la liaison équipotentielle de l'installation." },
       { id: "sc_secondaire", t: "Aucun réfrigérant ne peut entrer dans le bâtiment par le circuit d'eau", p: "i", si: "c.inflammable", exig: "Soupape côté eau et dégazeur dans la zone sûre ; pas de purgeur automatique hors zone surveillée.", ref: "suissetec ; checklist CTA A3", reco: "Mettre le circuit d'eau en conformité avec le concept de sécurité du fabricant." },
       { id: "sc_chaleur", t: "Aucune source de chaleur ou de flamme à proximité", p: "i", exig: "Pas de chaudière, brûleur, cheminée, sortie de fumées ni rejet d'air chaud près de la machine{zone}.", ref: "SN EN 378-3 § 11 ; suissetec", reco: "Éloigner la machine des sources de chaleur ou de flamme." },
-      { id: "sc_formation", t: "Exploitant instruit, instructions remises", p: "i", si: "c.mes", exig: "Instructions de sécurité, d'exploitation et d'entretien remises et expliquées à une personne désignée.", ref: "EN 378-4 § 4.1 ; SN EN 378-3 § 10.1", reco: "Désigner une personne de l'exploitant à instruire sur la machine." }
+      { id: "sc_formation", t: "Exploitant instruit, instructions remises", p: "i", si: "c.mes", exig: "Instructions de sécurité, d'exploitation et d'entretien remises et expliquées à une personne désignée.", ref: "SN EN 378-4 § 4.1 ; SN EN 378-3 § 10.1", reco: "Désigner une personne de l'exploitant à instruire sur la machine." }
     ]
   },
   {

@@ -14,6 +14,7 @@ Logiciel libre (licence MIT) : CTA peut le modifier, le faire évoluer ou le con
 | `app.js` | Logique de l'application | Développeur |
 | `schemas.js` | Schémas de zone de sécurité (SVG) selon l'emplacement | Développeur |
 | `docx.js` | Export Word (.docx) du protocole, sans librairie externe | Développeur |
+| `config/fiches.js` | Fiches sécurité (titre, chiffres clés, points, sources) | Responsable SAV |
 | `index.html` | Mise en page et styles | Développeur |
 | `sw.js`, `manifest.webmanifest` | Fonctionnement hors ligne et installation sur l'écran d'accueil | Développeur |
 
