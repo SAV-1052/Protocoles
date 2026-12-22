@@ -81,6 +81,9 @@ window.CFG.regles = {
     }
   },
 
+  // Calcul d'échangeur primaire / secondaire : seuils d'alerte INDICATIFS (pas de norme) — la valeur de conception du fabricant fait foi
+  echangeur: { ecartBilanPct: 10, pincementMinK: 0.5, pincementMaxK: 3, dTMinK: 3, dTMaxK: 8 }, // ΔT 3 à 8 K et écart 10 % : seuils indicatifs validés par CTA (Yann, 22.12.2026) // pincement : 2 à 3 K OK, au-dessus vigilance (CTA, Yann 22.12.2026)
+
   // Textes imprimés dans le protocole
   textes: {
     perimetre: "CTA intervient en qualité de fournisseur de la machine. Les remarques portant sur l'installation sont des recommandations fondées sur la SN EN 378 et la notice technique suissetec ; leur mise en conformité relève de l'installateur et de l'exploitant.",
