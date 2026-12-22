@@ -547,29 +547,59 @@ function calculEch(c) {
 function etatCalc() {
   let c = S.calc;
   if (!c || !c.a) { const old = c || {}; c = S.calc = { mode: '1', a: { fluide: old.fluide || 'eau', sens: old.sens || 'refroidit', conc: old.conc, te: old.te, ts: old.ts, q: old.q, p: old.p, cp: old.cp, rho: old.rho }, b: { fluide: 'eau', sens: 'chauffe' } }; }
-  c.ecs ||= {};
+  c.ecs ||= {}; c.x ||= {};
   return c;
 }
 const NOMS_COTE = { a: 'Primaire', b: 'Secondaire' };
 function coteHtml(k, c, r, deux) {
-  const ch = (id, t, u) => `<label class="f" for="cx_${k}_${id}">${t} <small>(${u})</small></label><input id="cx_${k}_${id}" data-cx="${k}.${id}" inputmode="decimal" value="${esc(c[id] ?? '')}" class="${r.k === id ? 'calcule' : ''}" placeholder="${r.k === id ? 'calculé' : 'à saisir'}">`;
+  const ch = (id, t, u) => { const [cl, ph] = deux ? (String(c[id] ?? '').trim() ? ['', 'si connu'] : phCx(k, id, r)) : [r.k === id ? 'calcule' : '', r.k === id ? 'calculé' : 'à saisir']; return `<label class="f" for="cx_${k}_${id}">${t} <small>(${u})</small></label><input id="cx_${k}_${id}" data-cx="${k}.${id}" inputmode="decimal" value="${esc(c[id] ?? '')}" class="${cl}" placeholder="${ph}">`; };
   let h = deux ? `<h2>${NOMS_COTE[k]}</h2>` : '';
   h += `<label class="f">Fluide</label><div class="seg">${[['eau', 'Eau'], ['mpg', 'Propylène glycol'], ['meg', 'Éthylène glycol'], ['autre', 'Autre fluide']].map(([f, l]) => `<button class="x${c.fluide === f ? ' on' : ''}" data-cxf="${k}:${f}">${l}</button>`).join('')}</div>`;
   if (c.fluide === 'mpg' || c.fluide === 'meg') h += `<label class="f" for="cx_${k}_conc">Concentration <small>(% en volume, 0 à 50)</small></label><input id="cx_${k}_conc" data-cx="${k}.conc" inputmode="decimal" value="${esc(c.conc ?? '')}">`;
   if (c.fluide === 'autre') h += `<label class="f" for="cx_${k}_cp">Chaleur massique <small>(kJ/kg·K, fiche du produit)</small></label><input id="cx_${k}_cp" data-cx="${k}.cp" inputmode="decimal" value="${esc(c.cp ?? '')}"><label class="f" for="cx_${k}_rho">Masse volumique <small>(kg/m³)</small></label><input id="cx_${k}_rho" data-cx="${k}.rho" inputmode="decimal" value="${esc(c.rho ?? '')}">`;
   h += `<label class="f">Dans l'échangeur, ce fluide est</label><div class="seg">${[['refroidit', 'Refroidi'], ['chauffe', 'Réchauffé']].map(([f, l]) => `<button class="x${c.sens === f ? ' on' : ''}" data-cxs="${k}:${f}">${l}</button>`).join('')}</div>`;
-  h += ch('te', 'Température d\'entrée', '°C') + ch('ts', 'Température de sortie', '°C') + ch('q', 'Débit', 'm³/h') + ch('p', 'Puissance', 'kW');
+  h += ch('te', 'Température d\'entrée', '°C') + ch('ts', 'Température de sortie', '°C') + ch('q', 'Débit', 'm³/h');
+  if (deux) return h;
+  h += ch('p', 'Puissance', 'kW');
   return h + `<div id="cxRes_${k}">${resCalcul(r, c)}</div>`;
+}
+// Mode 2 : une seule puissance (commune aux deux côtés), facultative. Chaque côté : entrée, sortie, débit.
+function resoudre2(C) {
+  const P = num(C.x?.p), seul = s => calculEch({ ...C[s], p: '' }); // côté complet (te, ts, q) → sa puissance
+  const comp = { a: seul('a'), b: seul('b') }, complet = s => !comp[s].err && comp[s].k === 'p';
+  let Pc = P, srcP = P != null ? 'saisie' : null;
+  if (Pc == null && complet('a') !== complet('b')) { const s = complet('a') ? 'a' : 'b'; Pc = comp[s].p; srcP = s; }
+  if (Pc == null && complet('a') && complet('b')) { Pc = (comp.a.p + comp.b.p) / 2; srcP = 'deux'; }
+  const r = {};
+  for (const s of ['a', 'b']) {
+    if (complet(s)) r[s] = { ...comp[s], indep: true };
+    else if (Pc != null) { const x = calculEch({ ...C[s], p: String(Pc) }); r[s] = x.err ? tempsSeules(C[s], x) : x; }
+    else r[s] = tempsSeules(C[s], comp[s]);
+  }
+  return { ra: r.a, rb: r.b, P: Pc, srcP };
+}
+// Côté sans débit ni puissance : on garde les températures si elles sont là
+function tempsSeules(c, x) {
+  const te = num(c.te), ts = num(c.ts);
+  if (te == null || ts == null) return { err: x.err, manque: true };
+  const fl = c.fluide || 'eau', pr = fl === 'autre' ? { cp: num(c.cp), rho: num(c.rho) } : proprietes(fl, num(c.conc) || 0, (te + ts) / 2);
+  return { te, ts, dT: Math.abs(ts - te), sensMesure: ts > te ? 'chauffe' : 'refroidit', pr, q: null, p: null, tempsSeules: true };
+}
+// Champ vide calculé : on affiche la valeur en indication
+function phCx(s, f, rr) {
+  const r = s === 'x' ? null : rr;
+  const v = s === 'x' ? rr?.P : r && !r.err && !r.tempsSeules ? r[f] : null;
+  return v != null && isFinite(v) ? ['calcule', 'calculé : ' + (f === 'q' ? r2(v) : r1(v))] : ['', 'si connu'];
 }
 function vCalcul() {
   const C = etatCalc();
   if (C.mode === 'ecs') return vEcs(C);
-  const deux = C.mode === '2', ra = calculEch(C.a), rb = deux ? calculEch(C.b) : null;
+  const deux = C.mode === '2', R2 = deux ? resoudre2(C) : null, ra = deux ? R2.ra : calculEch(C.a), rb = deux ? R2.rb : null;
   let h = `<h1>Calcul d'échangeur</h1>
   <div class="seg">${[['1', 'Un côté'], ['2', 'Primaire + secondaire'], ['ecs', 'Échangeur ECS']].map(([m, l]) => `<button class="x${C.mode === m ? ' on' : ''}" data-cxm="${m}">${l}</button>`).join('')}</div>
-  <p class="lead">${deux ? 'Pour chaque côté, remplis trois des quatre valeurs : l\'outil calcule la quatrième, compare les deux côtés et contrôle le pincement.' : 'Remplis trois des quatre valeurs (températures, débit, puissance) : l\'outil calcule celle qui manque.'}</p>`;
+  <p class="lead">${deux ? 'Remplis ce que tu as, rien n\'est obligatoire : avec les 4 températures, l\'outil contrôle le pincement ; avec en plus un débit (un côté suffit) ou la puissance, il retrouve le reste. Une température manquante est aussi retrouvée si le débit de ce côté et la puissance sont connus.' : 'Remplis trois des quatre valeurs (températures, débit, puissance) : l\'outil calcule celle qui manque.'}</p>`;
   h += coteHtml('a', C.a, ra, deux);
-  if (deux) h += coteHtml('b', C.b, rb, true) + `<h2>Analyse de l'échangeur</h2><div id="cxBilan">${bilanHtml(ra, rb)}</div>`;
+  if (deux) { const [cl, ph] = String(C.x.p ?? '').trim() ? ['', 'si connu'] : phCx('x', 'p', R2); h += coteHtml('b', C.b, rb, true) + `<h2>Puissance échangée</h2><label class="f" for="cx_x_p">Puissance <small>(kW, si connue)</small></label><input id="cx_x_p" data-cx="x.p" inputmode="decimal" value="${esc(C.x.p ?? '')}" class="${cl}" placeholder="${ph}"><h2>Analyse de l'échangeur</h2><div id="cxBilan">${bilanHtml(ra, rb, R2)}</div>`; }
   h += `<div class="nav"><button data-a="cxVider">Tout effacer</button><button data-a="retour">Retour</button></div>
   <p class="small muted">P = débit × ρ × cp × ΔT. Propriétés prises à la température moyenne. Sources : tables de l'eau (IAPWS) ; glycols : fiches techniques Dow DOWFROST (propylène) et DOWTHERM SR-1 (éthylène), 30, 40 et 50 % en volume, interpolé avec l'eau en dessous de 30 %. Pour un autre produit, sa fiche technique fait foi.${deux ? ' Pincement et DTLM calculés pour un échangeur à contre-courant (cas des échangeurs à plaques usuels). ΔT usuel 3 à 8 K (indicatif) ; pincement : jusqu\'à 3 K en ordre, au-dessus vigilance (règle CTA) ; écart entre les deux côtés > 10 % : seuil indicatif. Réglables dans config/regles.js ; la valeur de conception du fabricant fait foi.' : ''}</p>`;
   app.innerHTML = h;
@@ -670,27 +700,38 @@ function conseils(r, nom, fl) {
 }
 const conseilsHtml = l => l.length ? `<div class="autoRes W"><b>Hypothèses à vérifier</b><ul class="points">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
 // Comparaison primaire / secondaire (contre-courant)
-function bilanHtml(ra, rb) {
-  if (!ra || !rb || ra.err || rb.err) return `<div class="calc">Complète les deux côtés pour comparer.</div>`;
+function bilanHtml(ra, rb, R2 = {}) {
+  if (!ra || !rb || ra.err || rb.err) {
+    const it = [];
+    for (const [r, n] of [[ra, 'primaire'], [rb, 'secondaire']]) if (r?.err) it.push(`côté ${n} : il manque des valeurs (entrée et sortie, ou le débit de ce côté avec la puissance)`);
+    return `<div class="calc">Pour analyser l'échangeur, ${it.join(' ; ')}.</div>`;
+  }
   const E = R.echangeur, out = [];
   const chaud = ra.ts < ra.te ? ra : rb.ts < rb.te ? rb : null, froid = chaud === ra ? rb : ra;
   const nc = r => r === ra ? 'primaire' : 'secondaire';
   if ((ra.ts < ra.te) === (rb.ts < rb.te)) return `<div class="autoRes E"><b>Incohérence : les deux fluides apparaissent ${ra.ts < ra.te ? 'refroidis' : 'réchauffés'}.</b><br>Ce n'est pas possible dans un échangeur : une sonde ou le sens entrée / sortie est probablement inversé. À vérifier.</div>`;
-  const ecart = Math.abs(ra.p - rb.p) / Math.max(ra.p, rb.p) * 100;
+  const pw = r => r.indep ? r.p : null, indep = pw(ra) != null && pw(rb) != null, P = R2.P ?? null;
+  const ecart = indep ? Math.abs(ra.p - rb.p) / Math.max(ra.p, rb.p) * 100 : 0;
+  const qtxt = r => r.q != null ? `${r2(r.q)} m³/h` : '–';
+  const ptxt = r => r.indep ? `<b>${r1(r.p)} kW</b>` : P != null ? `${r1(P)} kW` : '–';
   const d1 = chaud.te - froid.ts, d2 = chaud.ts - froid.te, pin = Math.min(d1, d2);
   let h = `<table class="cxtab"><tr><th></th><th>Primaire</th><th>Secondaire</th></tr>
     <tr><td>Entrée → sortie</td><td>${r1(ra.te)} → ${r1(ra.ts)} °C</td><td>${r1(rb.te)} → ${r1(rb.ts)} °C</td></tr>
     <tr><td>ΔT</td><td>${r1(ra.dT)} K</td><td>${r1(rb.dT)} K</td></tr>
-    <tr><td>Débit</td><td>${r2(ra.q)} m³/h</td><td>${r2(rb.q)} m³/h</td></tr>
-    <tr><td>Puissance</td><td><b>${r1(ra.p)} kW</b></td><td><b>${r1(rb.p)} kW</b></td></tr></table>`;
+    <tr><td>Débit</td><td>${qtxt(ra)}</td><td>${qtxt(rb)}</td></tr>
+    <tr><td>Puissance</td><td>${ptxt(ra)}</td><td>${ptxt(rb)}</td></tr></table>`;
+  if (P == null) {
+    const k = (rb.pr.rho * rb.pr.cp * rb.dT) > 0 ? (ra.pr.rho * ra.pr.cp * ra.dT) / (rb.pr.rho * rb.pr.cp * rb.dT) : null;
+    if (k) h += `<div class="calc">Sans débit ni puissance : le débit secondaire vaut environ ${r2(k)} × le débit primaire (bilan des deux côtés). Ajoute un débit (un côté suffit) ou la puissance pour obtenir la puissance, les débits et l'UA.</div>`;
+  } else if (!indep) h += `<div class="calc">Puissance ${R2.srcP === 'saisie' ? 'saisie' : `déduite du côté ${R2.srcP === 'a' ? 'primaire' : 'secondaire'}`} : ${r1(P)} kW. Les valeurs de l'autre côté en sont déduites. L'écart entre les deux côtés ne peut être contrôlé que si les deux débits sont mesurés.</div>`;
   const ligne = (cls, t) => out.push(`<div class="autoRes ${cls}">${t}</div>`);
   if (d1 <= 0 || d2 <= 0) ligne('E', `<b>Incohérence : croisement de températures.</b><br>${d1 <= 0 ? `La sortie du fluide réchauffé (${r1(froid.ts)} °C) dépasse l'entrée du fluide chaud (${r1(chaud.te)} °C)` : `La sortie du fluide refroidi (${r1(chaud.ts)} °C) est sous l'entrée du fluide froid (${r1(froid.te)} °C)`} : ce n'est pas possible dans un échangeur. Hypothèses : sonde décalée ou mal placée, entrée et sortie inversées, sens de circulation. À vérifier.`);
   else {
-    ligne(ecart > E.ecartBilanPct ? 'E' : 'C', `<b>Écart entre les deux côtés : ${Math.round(ecart)} %</b>${ecart > E.ecartBilanPct ? ` (seuil indicatif ${E.ecartBilanPct} %)<br>Les deux puissances devraient être proches : voir les hypothèses ci-dessous.` : '<br>Les deux bilans concordent.'}`);
+    if (indep) ligne(ecart > E.ecartBilanPct ? 'E' : 'C', `<b>Écart entre les deux côtés : ${Math.round(ecart)} %</b>${ecart > E.ecartBilanPct ? ` (seuil indicatif ${E.ecartBilanPct} %)<br>Les deux puissances devraient être proches : voir les hypothèses ci-dessous.` : '<br>Les deux bilans concordent.'}`);
     const cls = pin < E.pincementMinK || pin > E.pincementMaxK ? 'W' : 'C';
     ligne(cls, `<b>Pincement : ${r1(pin)} K</b> (côté ${d1 < d2 ? `entrée du fluide chaud (${nc(chaud)})` : `sortie du fluide chaud (${nc(chaud)})`})${pin < E.pincementMinK ? `<br>Très faible (seuil indicatif ${E.pincementMinK} K) : possible avec un échangeur largement dimensionné, ou sonde décalée. À vérifier.` : pin > E.pincementMaxK ? `<br>Vigilance : au-dessus de ${E.pincementMaxK} K (règle CTA). À comparer à la valeur de conception ; pourrait indiquer un encrassement, de l'air, un échangeur petit pour la puissance, un raccordement en co-courant ou une sonde décalée.` : `<br>En ordre (règle CTA : jusqu'à ${E.pincementMaxK} K).`}`);
-    const dtlm = Math.abs(d1 - d2) < 0.01 ? d1 : (d1 - d2) / Math.log(d1 / d2), pm = (ra.p + rb.p) / 2;
-    out.push(`<div class="calc">DTLM ${r1(dtlm)} K · UA ≈ ${r2(pm / dtlm)} kW/K (à comparer d'une visite à l'autre, à débits et charge comparables : une baisse pourrait indiquer un encrassement).</div>`);
+    const dtlm = Math.abs(d1 - d2) < 0.01 ? d1 : (d1 - d2) / Math.log(d1 / d2), pm = P;
+    if (pm != null) out.push(`<div class="calc">DTLM ${r1(dtlm)} K · UA ≈ ${r2(pm / dtlm)} kW/K (à comparer d'une visite à l'autre, à débits et charge comparables : une baisse pourrait indiquer un encrassement).</div>`);
   }
   const ps = [...conseils(ra, 'primaire', S.calc.a.fluide), ...conseils(rb, 'secondaire', S.calc.b.fluide)];
   if (d1 > 0 && d2 > 0) {
@@ -1080,7 +1121,7 @@ app.addEventListener('click', e => {
     case 'oFiches': S.retour = 'home'; return go('fiches');
     case 'oCalcul': S.retour = 'home'; return go('calcul');
     case 'retour': { const v = S.retour && !['fiches', 'fiche', 'calcul'].includes(S.retour) ? S.retour : 'home'; return go(v); }
-    case 'cxVider': { const C = etatCalc(), garde = x => ({ fluide: x.fluide, sens: x.sens, conc: x.conc, cp: x.cp, rho: x.rho }); S.calc = { mode: C.mode, a: garde(C.a), b: garde(C.b), ecs: {} }; save(); return render(); }
+    case 'cxVider': { const C = etatCalc(), garde = x => ({ fluide: x.fluide, sens: x.sens, conc: x.conc, cp: x.cp, rho: x.rho }); S.calc = { mode: C.mode, a: garde(C.a), b: garde(C.b), ecs: {}, x: {} }; save(); return render(); }
     case 'reprendre': case 'sommaire': return go('sommaire');
     case 'nouvelle': return go('start');
     case 'editMachine': return go('machine');
@@ -1166,6 +1207,11 @@ app.addEventListener('input', e => {
   if (d.cx) {
     const C = etatCalc(), [side, f] = d.cx.split('.'); C[side][f] = t.value.trim(); save();
     if (side === 'ecs') { $('#cxEcs').innerHTML = ecsHtml(C.ecs); return; }
+    if (C.mode === '2') {
+      const R2 = resoudre2(C), rr = { a: R2.ra, b: R2.rb, x: R2 };
+      app.querySelectorAll('[data-cx]').forEach(x => { const [sd, ff] = x.dataset.cx.split('.'); const [cl, ph] = x.value.trim() ? ['', 'si connu'] : phCx(sd, ff, rr[sd]); x.classList.toggle('calcule', !!cl); x.placeholder = ph; });
+      const bl = $('#cxBilan'); if (bl) bl.innerHTML = bilanHtml(R2.ra, R2.rb, R2); return;
+    }
     const res = { a: calculEch(C.a), b: calculEch(C.b) };
     for (const sd of ['a', 'b']) { const box = $('#cxRes_' + sd); if (box) box.innerHTML = resCalcul(res[sd], C[sd]); }
     app.querySelectorAll('[data-cx]').forEach(x => { const [sd, ff] = x.dataset.cx.split('.'); const on = res[sd].k === ff; x.classList.toggle('calcule', on); x.placeholder = on ? 'calculé' : 'à saisir'; });
